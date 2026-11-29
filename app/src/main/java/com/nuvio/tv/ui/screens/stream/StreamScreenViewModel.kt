@@ -549,7 +549,7 @@ class StreamScreenViewModel @Inject constructor(
                             val language = playerSettings.preferredAudioLanguage
                             val session = PlaybackSourceSession(torrentReadyTimeoutMs = 3_800L)
                             val useReadiness = playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM &&
-                                !isNativeServerRequest && persistedBingeGroup == null &&
+                                !isNativeServerRequest &&
                                 playerSettings.playerPreference != PlayerPreference.EXTERNAL
                             val winner = if (useReadiness) {
                                 if (playerSettings.showPlayerLoadingStatus) {

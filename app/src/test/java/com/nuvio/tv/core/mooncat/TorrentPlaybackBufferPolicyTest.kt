@@ -16,10 +16,11 @@ class TorrentPlaybackBufferPolicyTest {
         assertEquals(90_000, tuned.maxBufferMs)
         assertEquals(15_000, saved.backBufferDurationMs)
     }
-    @Test fun `only prolonged post start stalls recover and paused playback never switches`() {
+    @Test fun `prolonged startup and playback stalls recover while pauses never switch`() {
         assertFalse(TorrentPlaybackBufferPolicy.shouldRecover(19_999, true, true))
         assertTrue(TorrentPlaybackBufferPolicy.shouldRecover(20_000, true, true))
-        assertFalse(TorrentPlaybackBufferPolicy.shouldRecover(60_000, false, true))
+        assertFalse(TorrentPlaybackBufferPolicy.shouldRecover(19_999, false, true))
+        assertTrue(TorrentPlaybackBufferPolicy.shouldRecover(20_000, false, true))
         assertFalse(TorrentPlaybackBufferPolicy.shouldRecover(60_000, true, false))
     }
 }

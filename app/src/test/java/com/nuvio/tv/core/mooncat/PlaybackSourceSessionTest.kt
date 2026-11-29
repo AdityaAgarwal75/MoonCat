@@ -153,4 +153,60 @@ class PlaybackSourceSessionTest {
         assertNull(choice.await())
     }
 
+    @Test fun `second provider gets a probe slot behind many higher ranked results`() {
+        val torrentio = (1..20).map { source("Hindi 1080p seeds: 1000").copy(infoHash = "first$it") }
+        val other = source("Hindi 1080p seeds: 5").copy(infoHash = "second", addonName = "TorrentsDB")
+        assertTrue(other in PlaybackSourceSession().probeBatch(torrentio + other, "hi"))
+    }
+
+    @Test fun `failed first provider waits for pending discovery before metadata fallback`() = runTest {
+        val bad = source("Hindi 1080p seeds: 100").copy(infoHash = "bad")
+        val good = source("Hindi 1080p seeds: 20").copy(infoHash = "good", addonName = "TorrentsDB")
+        val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(bad)))
+        val choice = async { PlaybackSourceSession().select(states, "hi", { null }, { batch ->
+            delay(100)
+            good.takeIf { it in batch }
+        }) }
+        advanceTimeBy(600)
+        assertFalse("must keep discovery alive after the first failed probe", choice.isCompleted)
+        states.value = PlaybackSourceSession.Snapshot(listOf(bad, good), true)
+        assertEquals(good, choice.await())
+    }
+
+    @Test fun `episode discovery verifies matching release and retains only target episode candidates`() = runTest {
+        val matching = source("Hindi 1080p seeds: 100").copy(infoHash = "bad")
+        val fallback = source("Hindi 1080p seeds: 10").copy(infoHash = "good", addonName = "TorrentsDB")
+        val selection = PlaybackSourceSession().discoverAndSelect(
+            discovery = kotlinx.coroutines.flow.flow {
+                emit(listOf(matching))
+                delay(500)
+                emit(listOf(matching, fallback))
+            },
+            language = "hi",
+            probeDirect = { null },
+            prepareTorrent = { batch -> fallback.takeIf { it in batch } }
+        )
+        assertEquals(fallback, selection.stream)
+        assertEquals(listOf(matching, fallback), selection.candidates)
+    }
+
+    @Test fun `episode discovery deadline cancels pending provider and returns latest candidates`() = runTest {
+        val candidate = source("Hindi 1080p seeds: 10")
+        var discoveryCancelled = false
+        var probeCancelled = false
+        val selection = PlaybackSourceSession().discoverAndSelect(
+            discovery = kotlinx.coroutines.flow.flow {
+                try { emit(listOf(candidate)); awaitCancellation() }
+                finally { discoveryCancelled = true }
+            }, language = "hi", timeoutMs = 1_000L,
+            probeDirect = { null }, prepareTorrent = {
+                try { awaitCancellation() } finally { probeCancelled = true }
+            }
+        )
+        assertEquals(candidate, selection.stream)
+        assertEquals(1_000L, testScheduler.currentTime)
+        assertTrue(discoveryCancelled)
+        assertTrue(probeCancelled)
+    }
+
 }

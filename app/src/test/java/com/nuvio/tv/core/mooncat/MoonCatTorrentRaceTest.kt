@@ -69,4 +69,10 @@ class MoonCatTorrentRaceTest {
         assertEquals(fallback, MoonCatTorrentRace.choose(preferred + fallback) { it == fallback })
     }
 
+    @Test fun `torrent race preserves a second provider even when first has more seeds`() = runTest {
+        val first = (1..8).map { source("Hindi 1080p seeds: 1000").copy(infoHash = "first$it") }
+        val second = source("Hindi 1080p seeds: 10").copy(infoHash = "second", addonName = "TorrentsDB")
+        assertEquals(second, MoonCatTorrentRace.choose(first + second) { it == second })
+    }
+
 }

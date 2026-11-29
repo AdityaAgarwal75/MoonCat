@@ -131,6 +131,8 @@ class TorrentService @Inject constructor(
     suspend fun chooseReadySource(candidates: List<com.nuvio.tv.domain.model.Stream>, maxFileBytes: Long, preferredLanguage: String = "hi", allow4k: Boolean = false, maxHdEpisodeBytes: Long? = null): com.nuvio.tv.domain.model.Stream? = withContext(Dispatchers.IO) {
         startMutex.withLock {
             if (_state.value is TorrentState.Streaming || _state.value is TorrentState.Connecting) return@withLock null
+            // Finish cleanup of the outgoing episode before preparing its successor.
+            cleanupJob?.join()
             discardPreparedRoute()
             val activeEngine = ensureEngine()
             val previous = knownTorrentIds.toSet()

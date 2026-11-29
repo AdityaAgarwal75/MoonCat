@@ -10,6 +10,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Race bounded HTTP samples and torrent preloads; discovery can continue while probing. */
@@ -18,6 +22,43 @@ class PlaybackSourceSession(
     private val torrentReadyTimeoutMs: Long = 7_000L
 ) {
     data class Snapshot(val candidates: List<Stream> = emptyList(), val complete: Boolean = false)
+
+    data class Selection(val stream: Stream?, val candidates: List<Stream>, val complete: Boolean)
+
+    /** Own discovery and probes together, so episode handoff cannot cancel one
+     * provider on the first filename match or leak its collector into the next episode.
+     */
+    suspend fun discoverAndSelect(
+        discovery: Flow<List<Stream>>,
+        language: String,
+        timeoutMs: Long = 10_000L,
+        verifyReadiness: Boolean = true,
+        probeDirect: suspend (List<Stream>) -> Stream?,
+        prepareTorrent: suspend (List<Stream>) -> Stream?
+    ): Selection = coroutineScope {
+        val snapshots = MutableStateFlow(Snapshot())
+        val discoveryJob = launch {
+            try {
+                discovery.collect { snapshots.value = Snapshot(it) }
+            } finally {
+                snapshots.value = snapshots.value.copy(complete = true)
+            }
+        }
+        try {
+            val result = withTimeoutOrNull(timeoutMs) {
+                val winner = if (verifyReadiness) select(snapshots, language, probeDirect, prepareTorrent)
+                    else selectMetadata(snapshots, language, preserveOrder = true)
+                Selection(winner, snapshots.value.candidates, snapshots.value.complete)
+            }
+            // A bounded torrent sample can time out before metadata arrives.
+            // Permit native startup, whose startup watchdog now also covers zero frames.
+            // Never retry an HTTP endpoint already rejected by its probe.
+            result ?: Selection(snapshots.value.candidates.firstOrNull { it.isTorrent() },
+                snapshots.value.candidates, snapshots.value.complete)
+        } finally {
+            discoveryJob.cancelAndJoin()
+        }
+    }
 
     /** Briefly collect competing provider results; never run bandwidth/preload races here.
      * Selection uses the latest snapshot so a later popular source beats an early weak one.
@@ -88,7 +129,7 @@ class PlaybackSourceSession(
             if (torrentFallback == null) torrentFallback = torrents.firstOrNull()
             val latest = snapshots.value
             if (latest.candidates.none { it.playbackRequestKey() !in attempted }) {
-                if (torrentFallback != null || latest.complete) return@coroutineScope torrentFallback
+                if (latest.complete) return@coroutineScope torrentFallback
             }
         }
         @Suppress("UNREACHABLE_CODE") null
@@ -107,6 +148,11 @@ class PlaybackSourceSession(
                     (MoonCatSourcePolicy.languageTier(it, language) == 0) == preferred }
                     ?.let { batch[it.playbackRequestKey()] = it }
             }
+        }
+        // Reserve providers BEFORE filling the fixed batch. Reserving them after
+        // truncation silently excluded TorrentsDB behind many Torrentio releases.
+        ranked.distinctBy { it.addonName }.take(2).forEach {
+            batch[it.playbackRequestKey()] = it
         }
         for (torrent in listOf(false, true)) {
             ranked.firstOrNull { it.isTorrent() == torrent &&

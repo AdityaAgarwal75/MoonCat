@@ -12,6 +12,7 @@ object TorrentPlaybackBufferPolicy {
         backBufferDurationMs = 0
     )
 
+    @Suppress("UNUSED_PARAMETER")
     fun shouldRecover(stalledForMs: Long, renderedFirstFrame: Boolean, playWhenReady: Boolean): Boolean =
-        renderedFirstFrame && playWhenReady && stalledForMs >= 20_000L
+        playWhenReady && stalledForMs >= 20_000L
 }
