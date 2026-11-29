@@ -1952,7 +1952,13 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             // Next was committed by the user or end-of-episode autoplay. Detach the
             // outgoing swarm before readiness probes; the engine rejects probes
             // while a previous torrent is still marked Streaming.
-            _exoPlayer?.pause()
+            // Pausing still permits loading. Stop before detaching its torrent so
+            // an outgoing localhost 404 cannot start recovery and cancel this handoff.
+            cancelSourceRecovery(resetFailures = true)
+            cancelStallWatchdog()
+            cancelFirstFrameWatchdog()
+            _exoPlayer?.stop()
+            releaseMpvPlayer()
             stopTorrentStream()
             val session = com.nuvio.tv.core.mooncat.PlaybackSourceSession(torrentReadyTimeoutMs = 3_800L)
             val selection = session.discoverAndSelect(

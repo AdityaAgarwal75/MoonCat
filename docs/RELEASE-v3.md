@@ -5,7 +5,7 @@
 - Keep discovery open after an early torrent fails its probe, allowing later provider results to compete before metadata fallback.
 - Transfer the next episode's source list into recovery and cancel the old episode's collector. Torrent episode state now updates the current video ID consistently with HTTP playback.
 - Recover after 20 seconds without buffer progress even when no first frame was rendered. Paused playback never triggers this recovery. Existing bounded source retries and playhead preservation remain.
-- Detach the outgoing torrent and finish its cleanup before next-episode readiness checks. Retain the winning prepared torrent route for playback.
+- Stop the outgoing renderer and its recovery watchdogs, detach its torrent and finish cleanup before next-episode readiness checks. This prevents errors from the old local route from interrupting the handoff. Retain the winning prepared torrent route for playback.
 - In-place update: version code 30005, package dev.mooncat.tv.v2, verified against the existing signing certificate by CI.
 
 Source ranking uses language, availability, release quality, seed counts and file metadata to form a shortlist. HTTP samples and torrent preloads measure readiness; seed/peer labels do not establish sustained download speed. Leechers are not used as a speed score. Known 4K sources and files over 6 GB remain excluded.
