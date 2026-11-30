@@ -176,6 +176,24 @@ test("player-pause-resume",pause_resume)
 test("audio-tracks-dialog",lambda:open_control("Audio tracks"))
 test("subtitles-dialog",lambda:open_control("Subtitles"))
 test("http-next-episode",next_episode)
+
+def providers_observed():
+ rows=[json.loads(x) for x in pathlib.Path("qa-fixtures/requests.jsonl").read_text().splitlines()]
+ ports={x["port"] for x in rows if x["path"].startswith("/stream/")}
+ assert {8900,8901}<=ports,ports
+ return sorted(ports)
+def play_torrent():
+ urllib.request.urlopen("http://127.0.0.1:8901/control?mode=torrent").read()
+ adb("shell","am","force-stop",PKG)
+ launch_details()
+ click("Season 2")
+ require_labels("QA S2 Episode 1")
+ click("QA S2 Episode 1")
+ return wait_media("S2:E1",60)
+
+test("both-providers-observed",providers_observed)
+test("native-torrent-season2-episode1",play_torrent)
+
 adb("shell","input","keyevent","KEYCODE_MEDIA_PAUSE")
 (ROOT/"final-media.txt").write_bytes(adb("shell","dumpsys","media_session"))
 (ROOT/"logcat.txt").write_bytes(adb("logcat","-d","-v","threadtime"))
