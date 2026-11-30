@@ -1,0 +1,72 @@
+name: MoonCat accelerated control and playback audit
+on:
+  push:
+    branches: [fix/source-handoff-alpha6]
+    paths: ['.github/workflows/mooncat-functional-audit.yml', 'qa/**']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the verified Alpha 7 preview artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 25); do
+            STATE="$(gh api repos/AdityaAgarwal75/MoonCat/actions/runs/46416410614 --jq '.status + ":" + (.conclusion // "")')"
+            if [ "$STATE" = completed:success ]; then break; fi
+            if [[ "$STATE" = completed:* ]]; then exit 1; fi
+            sleep 30
+          done
+          test "$STATE" = completed:success
+      - uses: actions/download-artifact@v4
+        with:
+          name: MoonCat-alpha7-visual-preview
+          run-id: 46416410614
+          github-token: ${{ github.token }}
+          path: preview
+      - name: Prepare controlled providers and automation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-libtorrent python3-venv ffmpeg
+          /usr/bin/python3 -m venv --system-site-packages qa-venv
+          qa-venv/bin/pip install uiautomator2 pillow
+          qa-venv/bin/python qa/generate_fixtures.py
+          qa-venv/bin/python qa/provider.py > qa-provider.log 2>&1 &
+          echo $! > qa-provider.pid
+          sudo usermod -aG kvm $USER
+          sudo chmod 666 /dev/kvm
+      - name: Exercise APK on accelerated Android TV
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb install -r "$(find preview -name '*.apk' -print -quit)"
+            qa-venv/bin/python qa/functional_audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MoonCat-alpha7-controls-and-screens
+          path: |
+            qa-results/
+            qa-provider.log
+            qa-fixtures/requests.jsonl
+            qa-fixtures/fixture-state.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stop test provider
+        if: always()
+        run: test ! -f qa-provider.pid || kill "$(cat qa-provider.pid)" || true
