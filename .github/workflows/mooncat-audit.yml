@@ -6,29 +6,28 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: mooncat-audit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
-    env:
-      CI_USE_DEBUG_SIGNING: 'true'
-      GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8'
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-      - name: Build isolated optimized x86 APK
+          github-token: ${{ github.token }}
+          run-id: 46407636294
+          name: MoonCat-audit-baseline
+          path: baseline-dist
+      - name: Reuse verified baseline build and install tools
         run: |
+          mkdir -p app/build/outputs/apk/full/release
+          cp baseline-dist/app/build/outputs/apk/full/release/*.apk app/build/outputs/apk/full/release/
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'
-          chmod +x gradlew
-          ./gradlew :app:assembleFullRelease -PmooncatPreview=true -PmooncatAbi=x86 --no-daemon --max-workers=2 --console=plain
+          "$SDKMANAGER" 'build-tools;36.0.0'
       - name: Prepare screenshot and control capture
         run: |
           cat > /tmp/mooncat_audit.py <<'PY'
@@ -59,9 +58,17 @@ jobs:
               print(json.dumps({"step":counter,"screen":name,"labels":[n.get("text") or n.get("content-desc") for n in controls][:55]}),flush=True)
           def click(label):
               raw,ns=nodes()
-              exact=[n for n in ns if n.attrib.get("enabled","true")=="true" and label.casefold() in [n.attrib.get("text","").casefold(),n.attrib.get("content-desc","").casefold()]]
-              if len(exact)!=1:return False
-              v=[int(x) for x in re.findall(r"\d+",exact[0].attrib.get("bounds",""))]
+              parents={c:p for p in ET.fromstring(raw).iter() for c in p}
+              # Reparse one shared tree so parent identity is retained.
+              tree=ET.fromstring(raw);ns=list(tree.iter("node"));parents={c:p for p in tree.iter() for c in p}
+              exact=[]
+              for n in ns:
+                  if n.attrib.get("enabled","true")!="true" or label.casefold() not in [n.attrib.get("text","").casefold(),n.attrib.get("content-desc","").casefold()]:continue
+                  while n.attrib.get("clickable")!="true" and n in parents:n=parents[n]
+                  if n.attrib.get("clickable")=="true":exact.append(n)
+              unique={n.attrib.get("bounds",""):n for n in exact}
+              if len(unique)!=1:return False
+              v=[int(x) for x in re.findall(r"\d+",next(iter(unique.values())).attrib.get("bounds",""))]
               if len(v)!=4 or v[2]<=v[0] or v[3]<=v[1]:return False
               adb("shell","input","tap",str((v[0]+v[2])//2),str((v[1]+v[3])//2))
               events.append({"action":"tap","label":label,"bounds":v});time.sleep(3)
@@ -86,17 +93,16 @@ jobs:
               # Capture remote focus and reveal the main navigation from observed app state.
               for i in range(3):
                   key("KEYCODE_DPAD_LEFT");capture("remote-left-"+str(i+1))
-              menu=["Home","Search","Discover","Movies","Series","Library","Collections","Studios","News","Addons","Settings","Account"]
+              menu=["Home","News","Studios","Search","Library","Settings"]
               for label in menu:
                   # Fresh UI hierarchy is used to locate one unambiguous visible control.
                   if click(label):
                       capture("section-"+label.lower())
                       if label=="Settings":
-                          for section in ["Playback","Appearance","Layout","Theme","Network","Addons","Profiles","Account","About"]:
+                          for section in ["Appearance","Layout","Profiles","Playback","Content & Discovery","Integrations","Tracking","Advanced","About"]:
                               if click(section):
                                   capture("settings-"+section.lower())
-                                  key("KEYCODE_BACK");capture("settings-return-"+section.lower())
-                      key("KEYCODE_BACK")
+                                  capture("settings-active-"+section.lower().replace(" ","-"))
                       for _ in range(2):key("KEYCODE_DPAD_LEFT")
               capture("final")
           finally:
@@ -126,9 +132,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MoonCat-audit-baseline
-          path: |
-            audit-results/
-            app/build/outputs/apk/full/release/*.apk
+          name: MoonCat-audit-expanded
+          path: audit-results/
           if-no-files-found: warn
           retention-days: 30
