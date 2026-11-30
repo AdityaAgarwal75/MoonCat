@@ -13,6 +13,20 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackSourceSessionTest {
+    @Test fun `deadline fallback ranks torrents instead of trusting discovery arrival order`() = runTest {
+        val dead = source("1080p Hindi seeds: 0").copy(infoHash = "dead")
+        val healthy = source("720p Hindi seeds: 100").copy(infoHash = "healthy")
+        val result = PlaybackSourceSession().discoverAndSelect(
+            discovery = kotlinx.coroutines.flow.flow {
+                emit(listOf(dead, healthy))
+                awaitCancellation()
+            },
+            language = "hi", timeoutMs = 500L,
+            probeDirect = { null }, prepareTorrent = { awaitCancellation() }
+        )
+        assertEquals(healthy, result.stream)
+    }
+
     @Test fun `direct and torrent probes race and slower work is cancelled`() = runTest {
         val http = source("1080p Hindi", "https://cdn.example/video")
         val torrent = source("1080p Hindi").copy(infoHash = "torrent")
