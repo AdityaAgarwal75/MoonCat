@@ -1,0 +1,134 @@
+name: MoonCat screenshot and controls baseline
+on:
+  push:
+    branches: [fix/source-handoff-alpha6]
+    paths: ['.github/workflows/mooncat-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mooncat-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      CI_USE_DEBUG_SIGNING: 'true'
+      GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build isolated optimized x86 APK
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'
+          chmod +x gradlew
+          ./gradlew :app:assembleFullRelease -PmooncatPreview=true -PmooncatAbi=x86 --no-daemon --max-workers=2 --console=plain
+      - name: Prepare screenshot and control capture
+        run: |
+          cat > /tmp/mooncat_audit.py <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
+          out=pathlib.Path("audit-results");out.mkdir(exist_ok=True)
+          events=[];counter=0
+          def adb(*args,check=True):
+              return subprocess.run(["adb",*args],check=check,capture_output=True,timeout=40).stdout
+          apk=next(pathlib.Path("app/build/outputs/apk/full/release").glob("*.apk"))
+          tool=pathlib.Path(os.environ["ANDROID_HOME"])/"build-tools/36.0.0/aapt"
+          badging=subprocess.check_output([str(tool),"dump","badging",str(apk)],text=True)
+          package=re.search(r"package: name='([^']+)'",badging).group(1)
+          (out/"package.txt").write_text(badging)
+          def nodes():
+              adb("shell","uiautomator","dump","/sdcard/mooncat-audit.xml",check=False)
+              raw=adb("shell","cat","/sdcard/mooncat-audit.xml",check=False).decode(errors="replace")
+              try:return raw,list(ET.fromstring(raw).iter("node"))
+              except ET.ParseError:return raw,[]
+          def capture(name):
+              global counter
+              counter+=1
+              stem=f"{counter:02d}-{name}"
+              (out/f"{stem}.png").write_bytes(adb("exec-out","screencap","-p"))
+              raw,ns=nodes();(out/f"{stem}.xml").write_text(raw)
+              controls=[{k:n.attrib.get(k,"") for k in ["text","content-desc","class","clickable","focusable","focused","selected","checked","enabled","bounds"]} for n in ns if n.attrib.get("text") or n.attrib.get("content-desc") or n.attrib.get("clickable")=="true"]
+              (out/f"{stem}.json").write_text(json.dumps(controls,indent=2))
+              events.append({"step":counter,"screen":name,"png":f"{stem}.png","controls":controls,"alive":bool(adb("shell","pidof",package,check=False).strip())})
+              print(json.dumps({"step":counter,"screen":name,"labels":[n.get("text") or n.get("content-desc") for n in controls][:55]}),flush=True)
+          def click(label):
+              raw,ns=nodes()
+              exact=[n for n in ns if n.attrib.get("enabled","true")=="true" and label.casefold() in [n.attrib.get("text","").casefold(),n.attrib.get("content-desc","").casefold()]]
+              if len(exact)!=1:return False
+              v=[int(x) for x in re.findall(r"\d+",exact[0].attrib.get("bounds",""))]
+              if len(v)!=4 or v[2]<=v[0] or v[3]<=v[1]:return False
+              adb("shell","input","tap",str((v[0]+v[2])//2),str((v[1]+v[3])//2))
+              events.append({"action":"tap","label":label,"bounds":v});time.sleep(3)
+              return True
+          def key(name):
+              raw,ns=nodes()
+              focus=[n.attrib for n in ns if n.attrib.get("focused")=="true"]
+              events.append({"action":"key","key":name,"focus":focus})
+              adb("shell","input","keyevent",name);time.sleep(1)
+          def launch():
+              adb("shell","am","force-stop",package)
+              result=adb("shell","am","start","-W","-n",package+"/com.nuvio.tv.MainActivity")
+              assert b"Error:" not in result,result
+              time.sleep(12)
+          def bootstrap():
+              for label in ["Continue without account","Continue as guest","Skip","Get Started","Continue","Hindi","English"]:
+                  if click(label):capture("onboarding-"+label.lower().replace(" ","-"))
+          adb("logcat","-c")
+          adb("install","-r",str(apk))
+          try:
+              launch();capture("initial");bootstrap();capture("baseline")
+              # Capture remote focus and reveal the main navigation from observed app state.
+              for i in range(3):
+                  key("KEYCODE_DPAD_LEFT");capture("remote-left-"+str(i+1))
+              menu=["Home","Search","Discover","Movies","Series","Library","Collections","Studios","News","Addons","Settings","Account"]
+              for label in menu:
+                  # Fresh UI hierarchy is used to locate one unambiguous visible control.
+                  if click(label):
+                      capture("section-"+label.lower())
+                      if label=="Settings":
+                          for section in ["Playback","Appearance","Layout","Theme","Network","Addons","Profiles","Account","About"]:
+                              if click(section):
+                                  capture("settings-"+section.lower())
+                                  key("KEYCODE_BACK");capture("settings-return-"+section.lower())
+                      key("KEYCODE_BACK")
+                      for _ in range(2):key("KEYCODE_DPAD_LEFT")
+              capture("final")
+          finally:
+              (out/"actions-and-controls.json").write_text(json.dumps(events,indent=2))
+              (out/"logcat.txt").write_bytes(adb("logcat","-d","-v","threadtime",check=False))
+              (out/"memory.txt").write_bytes(adb("shell","dumpsys","meminfo",package,check=False))
+              (out/"process.txt").write_bytes(adb("shell","pidof",package,check=False))
+              assert adb("shell","pidof",package,check=False).strip(),"MoonCat exited during audit"
+          
+          PY
+      - name: Enable KVM for Android TV
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          ram-size: 2048M
+          heap-size: 256M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 /tmp/mooncat_audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MoonCat-audit-baseline
+          path: |
+            audit-results/
+            app/build/outputs/apk/full/release/*.apk
+          if-no-files-found: warn
+          retention-days: 30
