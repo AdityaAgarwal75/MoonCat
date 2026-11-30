@@ -251,6 +251,15 @@ fun ModernHomeContent(
         val initialHero = carouselRows.list.firstOrNull()?.items?.list?.firstOrNull()?.heroPreview
         mutableStateOf<HeroPreview?>(initialHero)
     }
+    // Cached/placeholder row focus can be restored before its real row returns.
+    // Give the hero a real catalog preview while waiting for that focus restoration.
+    LaunchedEffect(carouselRows) {
+        if (heroItem.value == null) {
+            heroItem.value = carouselRows.list.asSequence()
+                .flatMap { it.items.list.asSequence() }
+                .mapNotNull { it.heroPreview }.firstOrNull()
+        }
+    }
     val optionsItem = remember { mutableStateOf<ContinueWatchingItem?>(null) }
     val lastFocusedContinueWatchingIndex = remember { mutableIntStateOf(-1) }
     val lastHeroNavigationAtMs = remember { mutableLongStateOf(0L) }
@@ -472,7 +481,7 @@ fun ModernHomeContent(
                 activeItemIndex.intValue = resolvedIndex
                 focusedItemByRow[resolvedRow.key] = resolvedIndex
                 heroItem.value = resolvedRow.items.getOrNull(resolvedIndex)?.heroPreview
-                    ?: resolvedRow.items.firstOrNull()?.heroPreview
+                    ?: resolvedRow.items.firstOrNull()?.heroPreview ?: heroItem.value
                 pendingRowFocusKey.value = resolvedRow.key
                 pendingRowFocusIndex.value = resolvedIndex
                 pendingRowFocusNonce.intValue++
@@ -501,7 +510,7 @@ fun ModernHomeContent(
             activeItemIndex.intValue = resolvedIndex
             focusedItemByRow[resolvedActive.key] = resolvedIndex
             heroItem.value = resolvedActive.items.getOrNull(resolvedIndex)?.heroPreview
-                ?: resolvedActive.items.firstOrNull()?.heroPreview
+                ?: resolvedActive.items.firstOrNull()?.heroPreview ?: heroItem.value
 
             if (!focusState.hasSavedFocus && !hadActiveRow) {
                 initialAutoSelectedKey = resolvedActive.key

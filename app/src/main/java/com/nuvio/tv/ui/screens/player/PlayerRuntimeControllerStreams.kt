@@ -27,8 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Hard ceiling for next-episode stream search to prevent hanging forever. */
-private const val NEXT_EPISODE_HARD_TIMEOUT_MS = 10_000L
+/** Hard ceiling for cloud-library episode lookup. Addon searches use the saved source budget. */
 private const val CLOUD_LIBRARY_AUTO_NEXT_TIMEOUT_MS = 65_000L
 
 /**
@@ -1954,6 +1953,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             // while a previous torrent is still marked Streaming.
             // Pausing still permits loading. Stop before detaching its torrent so
             // an outgoing localhost 404 cannot start recovery and cancel this handoff.
+            flushPlaybackSnapshotForSwitchOrExit()
+            stopWatchProgressSaving()
+            stopProgressUpdates()
             cancelSourceRecovery(resetFailures = true)
             cancelStallWatchdog()
             cancelFirstFrameWatchdog()
@@ -1995,7 +1997,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     }
                 },
                 language = language,
-                timeoutMs = NEXT_EPISODE_HARD_TIMEOUT_MS,
+                timeoutMs = com.nuvio.tv.core.mooncat.PlaybackSourceSession.searchBudgetMs(playerSettings.streamAutoPlayTimeoutSeconds),
                 verifyReadiness = playerSettings.playerPreference != com.nuvio.tv.data.local.PlayerPreference.EXTERNAL,
                 probeDirect = { com.nuvio.tv.core.mooncat.MoonCatSourceRace.choose(it, language) },
                 prepareTorrent = { candidates ->

@@ -466,9 +466,10 @@ internal fun SettingsRailButton(
                         Spacer(modifier = Modifier.width(10.dp))
                     }
 
-                    FocusMarqueeText(
+                    Text(
                         text = title,
-                        focused = isFocused,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium
                         ),

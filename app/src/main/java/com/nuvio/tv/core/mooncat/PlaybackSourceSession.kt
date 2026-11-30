@@ -53,11 +53,33 @@ class PlaybackSourceSession(
             // A bounded torrent sample can time out before metadata arrives.
             // Permit native startup, whose startup watchdog now also covers zero frames.
             // Never retry an HTTP endpoint already rejected by its probe.
-            result ?: Selection(snapshots.value.candidates.firstOrNull { it.isTorrent() },
+            result ?: Selection(deadlineFallback(snapshots.value.candidates, language),
                 snapshots.value.candidates, snapshots.value.complete)
         } finally {
             discoveryJob.cancelAndJoin()
         }
+    }
+
+    /** Only unverified torrent metadata may use native startup after a deadline.
+     * Rejected HTTP URLs return to the picker instead of being retried blindly.
+     */
+    internal fun deadlineFallback(candidates: List<Stream>, language: String): Stream? =
+        MoonCatSourcePolicy.readinessOrder(candidates, language).firstOrNull { it.isTorrent() }
+
+    suspend fun selectWithinBudget(
+        snapshots: StateFlow<Snapshot>,
+        language: String,
+        timeoutMs: Long,
+        probeDirect: suspend (List<Stream>) -> Stream?,
+        prepareTorrent: suspend (List<Stream>) -> Stream?
+    ): Stream? = withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) {
+        select(snapshots, language, probeDirect, prepareTorrent)
+    } ?: deadlineFallback(snapshots.value.candidates, language)
+
+    companion object {
+        // Migrate the old instant/unlimited UI choices to finite, useful budgets.
+        // A hung provider must never keep autoplay open indefinitely.
+        fun searchBudgetMs(seconds: Int): Long = seconds.coerceIn(1, 30).toLong() * 1_000L
     }
 
     /** Briefly collect competing provider results; never run bandwidth/preload races here.

@@ -91,6 +91,10 @@ internal fun PlaybackStreamSelectionSection(
         onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_MODE) }
     )
 
+    if (settings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM) {
+        SettingsNote(text = stringResource(R.string.autoplay_readiness_explanation))
+    }
+
     if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
         SettingsActionRow(
             title = stringResource(R.string.autoplay_regex_title),
@@ -139,11 +143,11 @@ internal fun PlaybackStreamSelectionSection(
         }
     }
 
-    val timeoutSeconds = settings.streamAutoPlayTimeoutSeconds
+    val timeoutSeconds = (com.nuvio.tv.core.mooncat.PlaybackSourceSession.searchBudgetMs(settings.streamAutoPlayTimeoutSeconds) / 1_000L).toInt()
     SliderSettingsItem(
         title = stringResource(R.string.autoplay_timeout_title),
         subtitle = stringResource(R.string.autoplay_timeout_sub),
-        values = PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_VALUES,
+        values = PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_VALUES.filter { it in 1..30 },
         selected = timeoutSeconds,
         valueText = when (timeoutSeconds) {
             0 -> stringResource(R.string.autoplay_timeout_instant)

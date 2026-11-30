@@ -937,7 +937,8 @@
     <string name="cache_duration_day_other">%1$d days</string>
     <string name="cache_duration_days_hours">%1$dd %2$dh</string>
     <string name="autoplay_mode_manual">Manual (choose stream)</string>
-    <string name="autoplay_mode_first">Auto-play first source</string>
+    <string name="autoplay_readiness_explanation">Checks available providers and playback readiness. Seed counts help rank candidates; they do not measure download speed.</string>
+    <string name="autoplay_mode_first">Auto-select ready source</string>
     <string name="autoplay_mode_regex">Auto-play regex match</string>
     <string name="autoplay_stream_selection">Auto Stream Selection</string>
     <string name="autoplay_post_play_recommendations">Post-play Recommendations</string>
@@ -963,8 +964,8 @@
     <string name="autoplay_scope_addons">Installed addons only</string>
     <string name="autoplay_scope_plugins">Enabled plugins only</string>
     <string name="autoplay_scope">Auto-play Source Scope</string>
-    <string name="autoplay_timeout_title">Stream Selection Timeout</string>
-    <string name="autoplay_timeout_sub">Wait time for addons before selecting.</string>
+    <string name="autoplay_timeout_title">Source Search Budget</string>
+    <string name="autoplay_timeout_sub">Maximum time to discover and check sources. Playback starts as soon as a source is ready; unavailable sources fall back to the source list.</string>
     <string name="autoplay_timeout_instant">Instant</string>
     <string name="autoplay_timeout_unlimited">Unlimited</string>
     <string name="autoplay_allowed_addons">Allowed Addons</string>

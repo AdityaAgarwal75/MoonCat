@@ -6,8 +6,8 @@ import org.junit.Test
 class PlayerSettingsTimeoutMigrationTest {
 
     @Test
-    fun `null stored value returns default of 3 seconds`() {
-        assertEquals(3, PlayerSettings.applyLegacyTimeoutSentinelMigration(null))
+    fun `null stored value returns default of 10 seconds`() {
+        assertEquals(10, PlayerSettings.applyLegacyTimeoutSentinelMigration(null))
     }
 
     @Test

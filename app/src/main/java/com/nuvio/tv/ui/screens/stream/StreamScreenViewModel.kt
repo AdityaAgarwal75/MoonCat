@@ -86,8 +86,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 private const val TAG = "StreamScreenViewModel"
-private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 10_000L
-private const val SOURCE_READINESS_BUDGET_MS = 4_500L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -418,6 +416,7 @@ class StreamScreenViewModel @Inject constructor(
             val searchStartedAt = android.os.SystemClock.elapsedRealtime()
             streamLoadCompleted = false
             val playerSettings = playerSettingsDataStore.playerSettings.first()
+            val sourceSearchBudgetMs = PlaybackSourceSession.searchBudgetMs(playerSettings.streamAutoPlayTimeoutSeconds)
             if (manualSelection) {
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
@@ -557,20 +556,19 @@ class StreamScreenViewModel @Inject constructor(
                                         it.copy(directAutoPlayMessage = context.getString(R.string.stream_checking_readiness))
                                     }
                                 }
-                                val remaining = DIRECT_AUTOPLAY_HARD_TIMEOUT_MS -
-                                    (android.os.SystemClock.elapsedRealtime() - searchStartedAt) - 1_000L
-                                withTimeoutOrNull(minOf(SOURCE_READINESS_BUDGET_MS, remaining)) {
-                                    session.select(
+                                val remaining = sourceSearchBudgetMs -
+                                    (android.os.SystemClock.elapsedRealtime() - searchStartedAt)
+                                session.selectWithinBudget(
                                         snapshots = selectionSnapshots,
                                         language = language,
+                                        timeoutMs = remaining,
                                         probeDirect = { MoonCatSourceRace.choose(it, language) },
                                         prepareTorrent = { shortlist ->
                                             if (torrentSettings.settings.first().p2pEnabled) {
                                                 torrentService.chooseReadySource(shortlist, PlaybackPreferences.MAX_BYTES, language)
                                             } else null
                                         }
-                                    )
-                                } ?: selectionSnapshots.value.candidates.firstOrNull()
+                                )
                             } else {
                                 session.selectMetadata(selectionSnapshots, language, preserveOrder = true)
                             }
@@ -586,7 +584,7 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             if (shouldAttemptEmbeddedMetaStreamLookup()) {
-                val embeddedAddonStreams = withTimeoutOrNull((DIRECT_AUTOPLAY_HARD_TIMEOUT_MS - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(1L)) {
+                val embeddedAddonStreams = withTimeoutOrNull((sourceSearchBudgetMs - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(1L)) {
                     getEmbeddedStreamsFromMeta()
                 }
                 if (embeddedAddonStreams != null && embeddedAddonStreams.streams.any { stream ->
@@ -601,7 +599,7 @@ class StreamScreenViewModel @Inject constructor(
                         "Using embedded video streams for videoId=$videoId count=${embeddedAddonStreams.streams.size}"
                     )
                     applySuccess(listOf(embeddedAddonStreams), complete = true)
-                    withTimeoutOrNull((DIRECT_AUTOPLAY_HARD_TIMEOUT_MS - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(1L)) {
+                    withTimeoutOrNull((sourceSearchBudgetMs - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(1L)) {
                         sourceSelectionJob?.join()
                     }
                     if (!resolvedAutoPlayTarget) {
@@ -754,7 +752,7 @@ class StreamScreenViewModel @Inject constructor(
             // teardown so the user lands in the manual stream list with whatever
             // results have already arrived.
             if (directFlowActive) launch {
-                delay((DIRECT_AUTOPLAY_HARD_TIMEOUT_MS - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(0L))
+                delay((sourceSearchBudgetMs + 500L - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(0L))
                 // A resolved target that never actually started playback (e.g. a dead
                 // Reuse Last Link) leaves the loader up, since every earlier teardown is
                 // gated on !resolvedAutoPlayTarget. Only stuck if still foregrounded: a
