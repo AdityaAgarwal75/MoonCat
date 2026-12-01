@@ -141,7 +141,7 @@ internal fun StreamSourcesSidePanel(
     // Request initial focus when loading finishes and streams are available,
     // only if the user has not navigated away or focused the chips row.
     LaunchedEffect(uiState.isLoadingSourceStreams, firstStreamKey, userMovedFromFirstResult, firstResultFocusAssigned) {
-        if (!uiState.isLoadingSourceStreams && firstStreamKey != null &&
+        if (firstStreamKey != null &&
             !userMovedFromFirstResult && !firstResultFocusAssigned
         ) {
             firstResultFocusAssigned = true
@@ -308,7 +308,7 @@ internal fun StreamSourcesSidePanel(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
             when {
-                uiState.isLoadingSourceStreams -> {
+                uiState.isLoadingSourceStreams && uiState.sourceFilteredStreams.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -319,7 +319,7 @@ internal fun StreamSourcesSidePanel(
                     }
                 }
 
-                uiState.sourceStreamsError != null -> {
+                uiState.sourceStreamsError != null && uiState.sourceFilteredStreams.isEmpty() -> {
                     Text(
                         text = uiState.sourceStreamsError,
                         style = MaterialTheme.typography.bodyLarge,

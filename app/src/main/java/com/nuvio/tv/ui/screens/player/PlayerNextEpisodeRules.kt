@@ -19,6 +19,7 @@ object PlayerNextEpisodeRules {
         if (currentSeason == null) {
             val sorted = videos
                 .filter { it.episode != null }
+                .distinctBy { it.season to it.episode }
                 .sortedWith(compareBy<Video>({ it.season ?: 0 }, { it.episode ?: 0 }))
             val index = sorted.indexOfFirst { it.episode == currentEpisode }
             return if (index < 0) null else sorted.getOrNull(index + 1)
@@ -26,6 +27,7 @@ object PlayerNextEpisodeRules {
 
         val sortedEpisodes = videos
             .filter { it.season != null && it.episode != null }
+            .distinctBy { it.season to it.episode }
             .sortedWith(compareBy<Video> { it.season ?: Int.MAX_VALUE }.thenBy { it.episode ?: Int.MAX_VALUE })
 
         val currentIndex = sortedEpisodes.indexOfFirst {

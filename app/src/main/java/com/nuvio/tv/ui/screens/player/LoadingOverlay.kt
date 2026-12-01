@@ -217,7 +217,7 @@ fun LoadingOverlay(
                         )
                     } else {
                         Box(
-                            modifier = Modifier.size(180.dp),
+                            modifier = Modifier.size(64.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             LoadingIndicator()
@@ -230,7 +230,7 @@ fun LoadingOverlay(
                 // is acting as the fill indicator. The text message stays visible.
                 val showHorizontalBar = progress != null && !showLogo
                 if (!message.isNullOrBlank() || showHorizontalBar) {
-                    val messageOffset = if (showLogo || !title.isNullOrBlank()) 94.dp else 86.dp
+                    val messageOffset = if (showLogo || !title.isNullOrBlank()) 94.dp else 48.dp
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
