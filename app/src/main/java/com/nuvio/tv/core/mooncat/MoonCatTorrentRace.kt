@@ -22,7 +22,7 @@ object MoonCatTorrentRace {
                     all.firstOrNull { MoonCatSourcePolicy.languageTier(it, preferredLanguage) == 0 &&
                         MoonCatSourcePolicy.qualityTier(it) == 0 }
                 )
-                (all.distinctBy { it.addonName }.take(2) + reserved + all).distinctBy { "${it.getEffectiveInfoHash()}:${it.getEffectiveFileIdx()}" }
+                (all.distinctBy { it.addonName.trim().lowercase() }.take(3) + reserved + all).distinctBy { "${it.getEffectiveInfoHash()}:${it.getEffectiveFileIdx()}" }
                     .take(MAX_CANDIDATES)
             }
         val results = Channel<Stream?>(Channel.UNLIMITED)

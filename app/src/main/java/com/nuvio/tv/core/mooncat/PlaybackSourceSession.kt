@@ -121,8 +121,8 @@ class PlaybackSourceSession(
             if (candidates.isEmpty()) return@coroutineScope torrentFallback
             val direct = candidates.filterNot { it.isTorrent() }.filter { it.getStreamUrl() != null }
             val torrentCandidates = candidates.filter { it.isTorrent() }
-            // Let a second provider compete even if the first supplies most of the shortlist.
-            val torrents = (torrentCandidates.distinctBy { it.addonName }.take(2) + torrentCandidates)
+            // Let three providers compete even if the first supplies most of the shortlist.
+            val torrents = (torrentCandidates.distinctBy { it.addonName.trim().lowercase() }.take(3) + torrentCandidates)
                 .distinctBy { it.playbackRequestKey() }.take(MoonCatTorrentRace.MAX_CANDIDATES)
             val ignored = candidates.filterNot { it in direct || it.isTorrent() }
             attempted.addAll((direct + torrents + ignored).map { it.playbackRequestKey() })
@@ -173,7 +173,7 @@ class PlaybackSourceSession(
         }
         // Reserve providers BEFORE filling the fixed batch. Reserving them after
         // truncation silently excluded TorrentsDB behind many Torrentio releases.
-        ranked.distinctBy { it.addonName }.take(2).forEach {
+        ranked.distinctBy { it.addonName.trim().lowercase() }.take(3).forEach {
             batch[it.playbackRequestKey()] = it
         }
         for (torrent in listOf(false, true)) {
