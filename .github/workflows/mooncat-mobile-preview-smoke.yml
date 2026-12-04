@@ -37,15 +37,19 @@ jobs:
           adb logcat -c
           adb install "$APK"
           adb shell am start -W -n "$APP_ID/dev.mooncat.mobile.RaceActivity" | tee smoke-results/launch.txt
-          for i in $(seq 1 10); do
+          : > smoke-results/ui.xml
+          for i in $(seq 1 12); do
             sleep 3
-            adb shell uiautomator dump /sdcard/mooncat-mobile.xml
-            adb shell cat /sdcard/mooncat-mobile.xml > smoke-results/ui.xml
-            if grep -q 'Explore' smoke-results/ui.xml && grep -q 'Library' smoke-results/ui.xml; then break; fi
+            if adb shell uiautomator dump /sdcard/mooncat-mobile.xml && adb shell cat /sdcard/mooncat-mobile.xml > smoke-results/ui.xml; then
+              if grep -q 'Explore' smoke-results/ui.xml && grep -q 'Library' smoke-results/ui.xml; then break; fi
+            fi
           done
           adb exec-out screencap -p > smoke-results/screen.png
           adb logcat -d -v threadtime > smoke-results/logcat.txt
-          adb shell pidof "$APP_ID"
+          if ! adb shell pidof "$APP_ID" || grep -F "AndroidRuntime: Process: $APP_ID," smoke-results/logcat.txt; then
+            grep -E 'AndroidRuntime|FATAL EXCEPTION|Unable to start activity' smoke-results/logcat.txt | tail -60 || true
+            exit 1
+          fi
           grep -q 'Status: ok' smoke-results/launch.txt
           grep -q 'Explore' smoke-results/ui.xml
           grep -q 'Library' smoke-results/ui.xml
