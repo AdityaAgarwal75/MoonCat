@@ -1,0 +1,34 @@
+name: Attach the verified Alpha 11 mobile preview
+on:
+  push:
+    branches: [qa/alpha11-mobile-publish]
+    paths: ['.github/workflows/mooncat-alpha11-mobile-asset.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v3.0.0-alpha.11
+      RELEASE_COMMIT: 8589bc051f6e8d781ea0cfdebc43a30e419e3054
+      MOBILE_APK: MoonCat-Mobile-v15-preview.2.apk
+      MOBILE_SHA256: 96e6b6e179087c0cc2712fc10aeb183e1050bdef02d396a5e4f337d798b11642
+      MOBILE_BLOB: d6b33abcab3009d32024651bffdb89635e4b396f
+    steps:
+      - name: Check the published TV release and attach the signed mobile preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          REF="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)"
+          test "$REF" = "$RELEASE_COMMIT"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep -Fx MoonCat-v3.0.0-alpha.11-FireTV.apk
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$MOBILE_BLOB" -H 'Accept: application/vnd.github.raw+json' > "$MOBILE_APK"
+          printf '%s  %s\n' "$MOBILE_SHA256" "$MOBILE_APK" > Mobile-SHA256SUMS
+          sha256sum -c Mobile-SHA256SUMS
+          gh release upload "$TAG" "$MOBILE_APK" Mobile-SHA256SUMS -R "$GITHUB_REPOSITORY"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
