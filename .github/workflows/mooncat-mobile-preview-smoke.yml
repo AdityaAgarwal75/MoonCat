@@ -42,6 +42,16 @@ jobs:
             sleep 3
             if adb shell uiautomator dump /sdcard/mooncat-mobile.xml && adb shell cat /sdcard/mooncat-mobile.xml > smoke-results/ui.xml; then
               if grep -q 'Explore' smoke-results/ui.xml && grep -q 'Library' smoke-results/ui.xml; then break; fi
+              python3 - <<'PYTHON'
+          import re
+          import subprocess
+          import xml.etree.ElementTree as ET
+          for node in ET.parse("smoke-results/ui.xml").iter("node"):
+              if node.get("text", "").strip() == "Got it" and node.get("package") == "com.android.systemui":
+                  x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+                  subprocess.run(["adb", "shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)], check=True)
+                  break
+          PYTHON
             fi
           done
           adb exec-out screencap -p > smoke-results/screen.png
