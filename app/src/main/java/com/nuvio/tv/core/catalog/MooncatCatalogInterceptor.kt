@@ -119,13 +119,24 @@ class MooncatCatalogInterceptor(
     }
 
     private fun getJson(url: String): String {
-        cache[url]?.takeIf { System.currentTimeMillis() - it.at < TimeUnit.MINUTES.toMillis(15) }?.let { return it.json }
-        client.newCall(Request.Builder().url(url).header("User-Agent", "MoonCat/1.0").build()).execute().use {
-            if (!it.isSuccessful) throw IOException("Catalog HTTP ${it.code}")
-            val json = it.body?.string() ?: throw IOException("Empty catalog")
-            if (cache.size > 96) cache.clear()
-            cache[url] = Cached(System.currentTimeMillis(), json)
-            return json
+        val cached = cache[url]
+        val age = System.currentTimeMillis() - (cached?.at ?: 0L)
+        if (cached != null && age < TimeUnit.MINUTES.toMillis(15)) return cached.json
+        try {
+            client.newCall(Request.Builder().url(url).header("User-Agent", "MoonCat/1.0").build()).execute().use {
+                if (!it.isSuccessful) throw IOException("Catalog HTTP ${it.code}")
+                val json = it.body?.string() ?: throw IOException("Empty catalog")
+                if (cache.size >= 96 && !cache.containsKey(url)) {
+                    cache.entries.minByOrNull { entry -> entry.value.at }?.let { entry ->
+                        cache.remove(entry.key, entry.value)
+                    }
+                }
+                cache[url] = Cached(System.currentTimeMillis(), json)
+                return json
+            }
+        } catch (error: IOException) {
+            if (cached != null && age < TimeUnit.HOURS.toMillis(24)) return cached.json
+            throw error
         }
     }
 

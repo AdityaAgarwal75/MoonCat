@@ -39,6 +39,13 @@ class PlaybackSourceSessionTest {
         assertTrue(cancelled)
     }
 
+    @Test fun `near ready full HD wins over a lower resolution sample`() = runTest {
+        val hd = source("720p Hindi", "https://cdn.example/video")
+        val fullHd = source("1080p Hindi").copy(infoHash = "full-hd")
+        val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(hd, fullHd), true))
+        assertEquals(fullHd, PlaybackSourceSession().select(states, "hi", { hd }, { delay(100); fullHd }))
+    }
+
     @Test fun `timed out torrent probes fall back to normal player`() = runTest {
         val torrent = source("1080p Hindi").copy(infoHash = "fallback-hash")
         val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(torrent), true))

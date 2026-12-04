@@ -140,7 +140,19 @@ class PlaybackSourceSession(
                 } }
             )
             try {
-                repeat(jobs.size) { results.receive()?.let { return@coroutineScope it } }
+                var remaining = jobs.size
+                while (remaining > 0) {
+                    remaining--
+                    val ready = results.receive() ?: continue
+                    if (remaining == 0 || MoonCatSourcePolicy.qualityTier(ready) == 0) return@coroutineScope ready
+                    // Both transports are already running. Give a near-ready 1080p stream
+                    // a brief chance without waiting for a stalled competing transport.
+                    val alternate = withTimeoutOrNull(250L) { results.receive() }
+                    return@coroutineScope if (alternate != null &&
+                        MoonCatSourcePolicy.qualityTier(alternate) == 0 &&
+                        MoonCatSourcePolicy.languageTier(alternate, language) <= MoonCatSourcePolicy.languageTier(ready, language)
+                    ) alternate else ready
+                }
             } finally {
                 jobs.forEach { it.cancel() }
                 results.close()

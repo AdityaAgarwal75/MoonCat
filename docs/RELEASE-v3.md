@@ -1,4 +1,6 @@
-# MoonCat Alpha 10
+# MoonCat Alpha 11
 
-New photorealistic kitten icon, Fire TV banner and splash. The source panel keeps available results selectable while other providers load or report an error. The fallback loading view uses less space. Next-episode selection skips duplicate season and episode entries.
-Modern Home reserves more vertical space for browsing rows.
+- Fire TV gives a ready 1080p source a brief chance to win over a lower-resolution source with the same or a lower-priority audio match. The app keeps the Alpha 10 browsing layout and refreshes the launcher artwork.
+- Fire TV can reuse recently fetched catalogue pages during a temporary provider outage. Pages in memory expire after 24 hours.
+- The separate Android Mobile playback preview adds TorrentsDB and ThePirateBay+ beside Torrentio, reserves fallback slots across providers, and checks a short media sample from up to three direct HTTPS sources on autoplay. The phone keeps the existing local playback and TV handoff paths.
+- The Mobile preview has a separate app ID and signing certificate. It installs alongside Mobile v15 with its own local settings. Provider availability and performance vary by network and title.
