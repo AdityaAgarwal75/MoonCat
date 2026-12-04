@@ -1,0 +1,60 @@
+name: MoonCat Mobile preview emulator smoke
+on:
+  push:
+    branches: [qa/alpha11-mobile-startup]
+    paths: ['.github/workflows/mooncat-mobile-preview-smoke.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APK: MoonCat-Mobile-v15-preview.2.apk
+      APP_ID: dev.mooncat.mobile.v3.testing
+    steps:
+      - name: Download and verify the published mobile preview
+        run: |
+          gh release download v3.0.0-alpha.11 --repo "$GITHUB_REPOSITORY" --pattern "$APK" --pattern Mobile-SHA256SUMS
+          sha256sum -c Mobile-SHA256SUMS
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p smoke-results
+            adb logcat -c
+            adb install "$APK"
+            adb shell am start -W -n "$APP_ID/dev.mooncat.mobile.RaceActivity" | tee smoke-results/launch.txt
+            for i in $(seq 1 10); do
+              sleep 3
+              adb shell uiautomator dump /sdcard/mooncat-mobile.xml
+              adb shell cat /sdcard/mooncat-mobile.xml > smoke-results/ui.xml
+              if grep -q 'Explore' smoke-results/ui.xml && grep -q 'Library' smoke-results/ui.xml; then break; fi
+            done
+            adb exec-out screencap -p > smoke-results/screen.png
+            adb logcat -d -v threadtime > smoke-results/logcat.txt
+            adb shell pidof "$APP_ID"
+            grep -q 'Status: ok' smoke-results/launch.txt
+            grep -q 'Explore' smoke-results/ui.xml
+            grep -q 'Library' smoke-results/ui.xml
+            ! grep -F "AndroidRuntime: Process: $APP_ID," smoke-results/logcat.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MoonCat-mobile-preview-smoke
+          path: smoke-results/
+          if-no-files-found: warn
+          retention-days: 14
