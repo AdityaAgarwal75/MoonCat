@@ -1,0 +1,39 @@
+name: Inspect TV test outcomes
+on:
+  push:
+    branches: [qa/fire-tv-device-comparison]
+    paths: ['.github/workflows/read-tv-test.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    outputs:
+      report: ${{ steps.result.outputs.report }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: movie-night-device-results
+          run-id: 47474117662
+          github-token: ${{ github.token }}
+      - id: result
+        run: |
+          python - <<'PY'
+          import pathlib,os,xml.etree.ElementTree as E,json
+          entries=[]
+          for f in pathlib.Path('.').rglob('*.xml'):
+            for t in E.parse(f).iter('testcase'):
+              err=t.find('failure')
+              entries.append(t.get('name')+': '+('PASS' if err is None else (err.get('message') or err.text or 'failure')[:240]))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out: print('report='+json.dumps(entries or ['No XML results']),file=out)
+          PY
+  results:
+    needs: inspect
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        result: ${{ fromJSON(needs.inspect.outputs.report) }}
+    name: ${{ matrix.result }}
+    steps:
+      - run: echo recorded
