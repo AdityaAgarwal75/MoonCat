@@ -185,6 +185,7 @@ fun PlayerScreen(
     onBackPress: (currentVideoId: String?, currentSeason: Int?, currentEpisode: Int?, autoPlayEnabled: Boolean, playbackCompleted: Boolean) -> Unit,
     onPlaybackErrorBack: () -> Unit = { onBackPress(null, null, null, false, false) },
     onPlaybackEnded: ((nextVideoId: String?, nextSeason: Int?, nextEpisode: Int?, exitReason: PlayerExitReason?) -> Unit)? = null,
+    onDoubleFeatureFinished: (() -> Unit)? = null,
     onPlayRecommendation: (PostPlayRecommendation, manualSelection: Boolean) -> Unit = { _, _ -> },
     onOpenRecommendationDetails: (PostPlayRecommendation) -> Unit = {},
     onOpenPartyMedia: (PartyMedia) -> Unit = {}
@@ -217,6 +218,18 @@ fun PlayerScreen(
         onFinished = { requestedAudioLanguage = null }
     )
 
+    var intermissionOpen by androidx.compose.runtime.saveable.rememberSaveable(uiState.currentVideoId) { mutableStateOf(false) }
+    val openIntermission = {
+        if (viewModel.uiState.value.isPlaying) viewModel.onEvent(PlayerEvent.OnPlayPause)
+        viewModel.onEvent(PlayerEvent.OnDismissMoreDialog)
+        intermissionOpen = true
+    }
+    if (intermissionOpen) {
+        IntermissionDialog(onBack = { intermissionOpen = false }, onResume = {
+            intermissionOpen = false
+            if (!viewModel.uiState.value.isPlaying) viewModel.onEvent(PlayerEvent.OnPlayPause)
+        })
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val containerFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
@@ -413,6 +426,11 @@ fun PlayerScreen(
         shouldConfirmNextEpisodeOnEnd,
         postPlayRecommendationState.blocksNaturalCompletion
     ) {
+        if (uiState.playbackEnded && uiState.error == null && onDoubleFeatureFinished != null) {
+            viewModel.stopAndRelease()
+            onDoubleFeatureFinished()
+            return@LaunchedEffect
+        }
         val explicitReason = uiState.pendingExitReason
         val shouldDispatchNatural = uiState.playbackEnded &&
             uiState.error == null &&
@@ -1203,6 +1221,7 @@ fun PlayerScreen(
             visible = uiState.showPauseOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
             onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },
+            onIntermission = openIntermission.takeUnless { uiState.isLive || partyState.party != null },
             title = uiState.title,
             logo = uiState.logo,
             episodeTitle = uiState.currentEpisodeTitle,
@@ -1457,6 +1476,8 @@ fun PlayerScreen(
                 },
                 onSwitchPlayerEngine = { viewModel.onEvent(PlayerEvent.OnSwitchInternalPlayerEngine) },
                 onReportPlaybackIssue = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
+                onIntermission = openIntermission,
+                onCatchLine = viewModel::catchThatLine,
                 onToggleMoreActions = {
                     if (uiState.showMoreDialog) {
                         viewModel.onEvent(PlayerEvent.OnDismissMoreDialog)
@@ -2398,6 +2419,8 @@ private fun PlayerControlsOverlay(
     onToggleAspectRatio: () -> Unit,
     onSwitchPlayerEngine: () -> Unit,
     onReportPlaybackIssue: () -> Unit,
+    onIntermission: () -> Unit,
+    onCatchLine: () -> Unit,
     onToggleMoreActions: () -> Unit,
     onOpenInExternalPlayer: (() -> Unit)?,
     onShowStreamInfo: () -> Unit,
@@ -2694,6 +2717,14 @@ private fun PlayerControlsOverlay(
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (!uiState.isLive && !partyActive) {
+                                ControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Catch that line",
+                                    onClick = onCatchLine, upFocusRequester = progressUpTarget, onDownKey = onHideControls,
+                                    onFocused = onResetHideTimer)
+                                ControlButton(icon = Icons.Default.Pause, contentDescription = "MoonCat intermission",
+                                    onClick = onIntermission, upFocusRequester = progressUpTarget, onDownKey = onHideControls,
+                                    onFocused = onResetHideTimer)
+                            }
                             ControlButton(
                                 icon = Icons.Default.Speed,
                                 contentDescription = stringResource(R.string.cd_playback_speed),

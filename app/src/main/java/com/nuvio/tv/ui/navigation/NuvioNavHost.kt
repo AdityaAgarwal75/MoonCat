@@ -947,7 +947,20 @@ private fun PlaybackNavHost(
                 }
             }
 
+            val nightEntry = remember(backStackEntry) {
+                navController.currentBackStack.value.asReversed()
+                    .dropWhile { it.destination.route == Screen.Player.route || it.destination.route == Screen.Stream.route }
+                    .firstOrNull()?.takeIf { it.destination.route == Screen.MovieNight.route }
+            }
+            val firstOfPair = nightEntry != null && nightEntry.savedStateHandle.get<String>("first_film") != null &&
+                nightEntry.savedStateHandle.get<String>("first_film") == backStackEntry.arguments?.getString("contentId")
             PlayerScreen(
+                onDoubleFeatureFinished = if (firstOfPair) ({
+                    nightEntry?.savedStateHandle?.remove<String>("first_film")
+                    nightEntry?.savedStateHandle?.set("first_completed", true)
+                    navController.popBackStack(Screen.MovieNight.route, inclusive = false)
+                    Unit
+                }) else null,
                 onBackPress = { currentVideoId, currentSeason, currentEpisode, autoPlayEnabled, playbackCompleted ->
                     val args = backStackEntry.arguments
                     val initialSeason = args?.getString("season")?.toIntOrNull()
@@ -1221,6 +1234,23 @@ private fun PlaybackNavHost(
                 navController.navigate(Screen.Player.createRoute(streamUrl = channel.url, title = channel.name, headers = channel.headers + ("User-Agent" to "Mozilla/5.0"), contentType = "live"))
             }
         }
+        composable(Screen.MovieNight.route) { entry ->
+            val owner = remember(entry) { runCatching { navController.getBackStackEntry(Screen.Home.route) }.getOrNull() ?: entry }
+            val home: com.nuvio.tv.ui.screens.home.HomeViewModel = hiltViewModel(owner)
+            val completed by entry.savedStateHandle.getStateFlow("first_completed", false).collectAsStateWithLifecycle()
+            com.nuvio.tv.ui.screens.movienight.MovieNightScreen(
+                home = home,
+                play = { film ->
+                    navController.navigate(Screen.Stream.createRoute(film.video, film.type, film.name, poster = film.poster,
+                        season = film.season, episode = film.episode, contentId = film.id, contentName = film.name,
+                        handoffPositionMs = film.positionMs.takeIf { it > 0 }))
+                },
+                startPair = { entry.savedStateHandle["first_film"] = it },
+                completedFirst = completed,
+                clearCompletion = { entry.savedStateHandle["first_completed"] = false }
+            )
+        }
+
         composable(Screen.Studios.route) {
             com.nuvio.tv.ui.screens.collection.MooncatStudiosScreen { work ->
                 navController.navigate(Screen.Detail.createRoute(itemId = work.imdb, itemType = work.type))

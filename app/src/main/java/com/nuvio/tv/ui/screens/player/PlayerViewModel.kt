@@ -41,6 +41,7 @@ import com.nuvio.tv.data.repository.TraktRelatedService
 import com.nuvio.tv.data.trailer.TrailerService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -236,6 +237,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun stopAndRelease() {
+        finishLineReplay()
         postPlayRecommendationController.stop()
         controller.stopAndRelease()
     }
@@ -292,7 +294,51 @@ class PlayerViewModel @Inject constructor(
         controller.startInitialPlaybackIfNeeded()
     }
 
+    private var replayJob: kotlinx.coroutines.Job? = null
+    private var restoreReplaySubtitles: (() -> Unit)? = null
+
+    private fun finishLineReplay() {
+        replayJob?.cancel()
+        replayJob = null
+        restoreReplaySubtitles?.invoke()
+        restoreReplaySubtitles = null
+    }
+
+    fun catchThatLine() {
+        finishLineReplay()
+        val state = uiState.value
+        val timeline = playbackTimeline.value
+        val end = timeline.currentPosition
+        if (timeline.isLive || end <= 0) return
+        val preferred = PlayerSubtitleUtils.normalizeLanguageCode(state.subtitleStyle.preferredLanguage)
+        val track = state.subtitleTracks.indexOfFirst {
+            it.isSupported && PlayerSubtitleUtils.normalizeLanguageCode(it.language.orEmpty()) == preferred
+        }
+        val previous = state.selectedSubtitleTrackIndex
+        // Embedded tracks switch in place on both players. Keep an active sidecar intact.
+        if (track >= 0 && track != previous && state.selectedAddonSubtitle == null) {
+            controller.selectSubtitleTrack(track)
+            restoreReplaySubtitles = {
+                val current = uiState.value
+                if (current.currentVideoId == state.currentVideoId && current.currentStreamUrl == state.currentStreamUrl &&
+                    current.selectedAddonSubtitle == null && current.selectedSubtitleTrackIndex == track) {
+                    if (previous >= 0) controller.selectSubtitleTrack(previous) else controller.disableSubtitles()
+                }
+            }
+        }
+        controller.onEvent(PlayerEvent.OnSeekTo((end - 10_000L).coerceAtLeast(0)))
+        if (!state.isPlaying) controller.onEvent(PlayerEvent.OnPlayPause)
+        controller.onEvent(PlayerEvent.OnDismissMoreDialog)
+        replayJob = viewModelScope.launch {
+            playbackTimeline.first { it.currentPosition >= end ||
+                uiState.value.currentVideoId != state.currentVideoId || uiState.value.currentStreamUrl != state.currentStreamUrl }
+            restoreReplaySubtitles?.invoke()
+            restoreReplaySubtitles = null
+        }
+    }
+
     fun onEvent(event: PlayerEvent) {
+        if (event is PlayerEvent.OnSelectSubtitleTrack || event is PlayerEvent.OnSelectAddonSubtitle || event == PlayerEvent.OnDisableSubtitles) finishLineReplay()
         controller.onEvent(event)
     }
 
@@ -305,6 +351,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        finishLineReplay()
         postPlayRecommendationController.stop()
         controller.onCleared()
         // Allow the trailer player to be re-created when returning to home screen.

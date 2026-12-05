@@ -71,6 +71,7 @@ fun PauseOverlay(
     description: String?,
     cast: List<MetaCastMember>,
     modifier: Modifier = Modifier,
+    onIntermission: (() -> Unit)? = null,
     showClock: Boolean = true
 ) {
     var selectedCastMember by remember { mutableStateOf<MetaCastMember?>(null) }
@@ -103,6 +104,7 @@ fun PauseOverlay(
                     onBack = { selectedCastMember = null }
                 )
             } else {
+                onIntermission?.let { action -> androidx.tv.material3.Button(onClick = action) { Text("Intermission") } }
                 PauseMetadataView(
                     title = title,
                     logo = logo,

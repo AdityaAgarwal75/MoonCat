@@ -139,6 +139,7 @@ sealed class Screen(val route: String) {
         }
     }
     data object News : Screen("news")
+    data object MovieNight : Screen("movie_night")
     data object Studios : Screen("studios")
     data object Search : Screen("search")
     data object Discover : Screen("discover")
