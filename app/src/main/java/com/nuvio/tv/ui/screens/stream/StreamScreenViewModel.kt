@@ -545,6 +545,8 @@ class StreamScreenViewModel @Inject constructor(
                         sourceSelectionJob?.isActive != true && candidates.isNotEmpty()
                     ) {
                         sourceSelectionJob = launch {
+                            val readinessStarted = android.os.SystemClock.elapsedRealtime()
+                            android.util.Log.i("MoonCatTiming", "source_lookup_ms=${readinessStarted - searchStartedAt}")
                             val language = playerSettings.preferredAudioLanguage
                             val session = PlaybackSourceSession(torrentReadyTimeoutMs = 3_800L)
                             val useReadiness = playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM &&
@@ -573,6 +575,7 @@ class StreamScreenViewModel @Inject constructor(
                                 session.selectMetadata(selectionSnapshots, language, preserveOrder = true)
                             }
                             ensureActive()
+                            android.util.Log.i("MoonCatTiming", "source_selection_ms=${android.os.SystemClock.elapsedRealtime() - readinessStarted} ready=${winner != null}")
                             if (winner != null && !autoPlayHandledForSession && !resolvedAutoPlayTarget) {
                                 resolvedAutoPlayTarget = true
                                 updateUiStateIfChanged { it.copy(autoPlayStream = winner, error = null) }

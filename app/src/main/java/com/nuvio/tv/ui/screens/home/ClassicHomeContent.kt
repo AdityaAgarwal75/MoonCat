@@ -299,9 +299,13 @@ fun ClassicHomeContent(
                 columnListState.firstVisibleItemIndex,
                 columnListState.firstVisibleItemScrollOffset,
                 currentFocusSnapshot.rowKey,
-                emptyMap(), // Classic doesn't use ID-based restoration for inner rows yet
+                focusState.focusedItemKeyByRow + rowFocusedItemIndex.mapNotNull { (key, index) ->
+                    previousRowItemKeys[key]?.getOrNull(index)?.let { key to it }
+                }.toMap(),
                 focusState.catalogRowScrollStates + rowStates.mapValues { it.value.firstVisibleItemIndex },
-                focusState.catalogRowScrollAnchors,
+                focusState.catalogRowScrollAnchors + rowStates.mapNotNull { (key, state) ->
+                    previousRowItemKeys[key]?.getOrNull(state.firstVisibleItemIndex)?.let { key to it }
+                }.toMap(),
                 currentFocusSnapshot.rowIndex,
                 currentFocusSnapshot.itemIndex
             )
@@ -318,10 +322,14 @@ fun ClassicHomeContent(
         delay(2000)
         heroDeferTimedOut = true
     }
-    val deferContentFocus = shouldRequestInitialFocus && !heroResolved && !heroDeferTimedOut
+    val firstUsableRow = remember(visibleHomeRows) { visibleHomeRows.indexOfFirst { row ->
+        row is HomeRow.CollectionRow || row is HomeRow.Catalog && !row.row.isLoading && row.row.items.isNotEmpty()
+    } }
+    val deferContentFocus = shouldRequestInitialFocus && !heroResolved && !heroDeferTimedOut &&
+        firstUsableRow == -1 && uiState.continueWatchingItems.isEmpty()
 
     LaunchedEffect(shouldRequestInitialFocus, heroVisible) {
-        if (!shouldRequestInitialFocus || !heroVisible) return@LaunchedEffect
+        if (!shouldRequestInitialFocus || !heroVisible || contentHasFocus.value) return@LaunchedEffect
         columnListState.scrollToItem(0)
         repeat(8) {
             withFrameNanos { }
@@ -814,7 +822,7 @@ fun ClassicHomeContent(
                 is HomeRow.Catalog -> {
                     val catalogRow = homeRow.row
                     val catalogKey = catalogRow.stableKey()
-                    val currentItemKeys = catalogRow.stableItemKeys()
+                    val currentItemKeys = remember(catalogRow.items, catalogKey) { catalogRow.stableItemKeys() }
                     rowFocusedItemIndex[catalogKey]?.let { storedIdx ->
                         previousRowItemKeys[catalogKey]
                             ?.getOrNull(storedIdx)
@@ -825,21 +833,24 @@ fun ClassicHomeContent(
                     previousRowItemKeys[catalogKey] = currentItemKeys
                     // Match by saved row key first, fall back to index
                     val shouldRestoreFocus = restoringFocus &&
-                        (currentFocusSnapshot.rowKey == catalogKey || index == focusState.focusedRowIndex)
+                        (currentFocusSnapshot.rowKey == catalogKey ||
+                            currentFocusSnapshot.rowKey !in visibleRowKeys && index == focusState.focusedRowIndex)
                     val shouldInitialFocusFirstCatalogRow =
                         shouldRequestInitialFocus &&
                             !heroVisible &&
                             (!uiState.continueWatchingEnabled || uiState.continueWatchingItems.isEmpty()) &&
-                            index == 0
+                            index == firstUsableRow && !contentHasFocus.value
                     val focusedItemIndex = when {
-                        shouldRestoreFocus -> focusState.focusedItemIndex
+                        shouldRestoreFocus -> currentItemKeys.indexOf(focusState.focusedItemKeyByRow[catalogKey])
+                            .takeIf { it >= 0 } ?: focusState.focusedItemIndex
                         shouldInitialFocusFirstCatalogRow -> 0
                         else -> -1
                     }
 
                     val listState = rowStates.getOrPut(catalogKey) {
                         LazyListState(
-                            firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0
+                            firstVisibleItemIndex = currentItemKeys.indexOf(focusState.catalogRowScrollAnchors[catalogKey])
+                                .takeIf { it >= 0 } ?: focusState.catalogRowScrollStates[catalogKey] ?: 0
                         )
                     }
                     val rowFocusRequester = rowFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
