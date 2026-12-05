@@ -1,0 +1,28 @@
+name: Build Fire TV device comparison helper
+on:
+  push:
+    branches: [qa/fire-tv-device-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - run: |
+          "$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)" 'platforms;android-36' 'build-tools;36.0.0'
+          bash gradlew :baselineprofile:assembleBenchmark --max-workers=2
+        env:
+          CI_USE_DEBUG_SIGNING: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FireTV-device-comparison
+          path: |
+            baselineprofile/build/outputs/apk/benchmark/*.apk
+            qa/fire-tv-performance.md
