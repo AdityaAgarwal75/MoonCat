@@ -114,6 +114,7 @@ fun GridHomeContent(
     posterCardStyle: PosterCardStyle = PosterCardDefaults.Style,
     onItemFocus: (com.nuvio.tv.domain.model.MetaPreview) -> Unit = {},
     catalogSeeAllLabel: String? = null,
+    onRequestLazyCatalogLoad: (String) -> Unit = {},
     onSaveGridFocusState: (Int, Int, String?) -> Unit,
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0
@@ -279,7 +280,8 @@ fun GridHomeContent(
         delay(2000)
         heroDeferTimedOut = true
     }
-    val deferGridContent = shouldRequestInitialFocus && !heroResolved && !heroDeferTimedOut
+    val deferGridContent = shouldRequestInitialFocus && !heroResolved && !heroDeferTimedOut &&
+        !hasStandaloneFocusableGridItem && !hasContinueWatching && gridItems.isEmpty()
 
     LaunchedEffect(
         shouldRequestInitialFocus,
@@ -287,7 +289,7 @@ fun GridHomeContent(
         hasContinueWatching,
         hasStandaloneFocusableGridItem
     ) {
-        if (!shouldRequestInitialFocus || userScrolledGrid) return@LaunchedEffect
+        if (!shouldRequestInitialFocus || userScrolledGrid || contentHasFocus.value) return@LaunchedEffect
         if (hasContinueWatching && !hasHero) return@LaunchedEffect
         val targetRequester = when {
             hasHero -> heroFocusRequester
@@ -720,6 +722,9 @@ fun GridHomeContent(
                         }
 
                     is GridItem.SectionDivider -> {
+                        gridItem.pendingCatalogKey?.let { key ->
+                            LaunchedEffect(key) { onRequestLazyCatalogLoad(key) }
+                        }
                         val strTypeMovie = stringResource(R.string.type_movie)
                         val strTypeSeries = stringResource(R.string.type_series)
                         val typeLabel = when (gridItem.type.lowercase()) {

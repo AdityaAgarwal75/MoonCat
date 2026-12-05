@@ -121,6 +121,8 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    internal var backgroundFocusMetaJob: Job? = null
+    internal val homeSnapshots by lazy { HomeCatalogSnapshots(appContext.cacheDir) }
     internal val _uiState = MutableStateFlow(HomeUiState())
     internal val shuffleHomeRefresh = MutableStateFlow(HomeShuffleRefresh())
     val uiState: StateFlow<HomeUiState> by lazy { createShuffleHomeState() }
@@ -875,7 +877,7 @@ class HomeViewModel @Inject constructor(
                 // catalog arrivals are batched into a single heavy update pass.
                 !hasRenderedFirstCatalog && hasAnyCatalogRows() -> {
                     hasRenderedFirstCatalog = true
-                    150L
+                    0L
                 }
                 // During bulk loading, batch aggressively — placeholders are
                 // already visible so the user won't notice the delay.
@@ -909,27 +911,6 @@ class HomeViewModel @Inject constructor(
         val generation = catalogLoadGeneration
         pendingCatalogLoads = (pendingCatalogLoads + 1)
         loadCatalogPipeline(addon, catalog, generation)
-    }
-
-    /**
-     * Load all pending lazy catalogs at once. Used when switching to GRID layout
-     * which needs all catalogs available upfront.
-     */
-    internal fun loadAllPendingLazyCatalogs() {
-        val pending = synchronized(catalogStateLock) {
-            val copy = pendingLazyCatalogs.toMap()
-            pendingLazyCatalogs.clear()
-            copy
-        }
-        if (pending.isEmpty()) return
-        val generation = catalogLoadGeneration
-        pending.forEach { (key, pair) ->
-            if (lazyLoadRequestedKeys.add(key)) {
-                val (addon, catalog) = pair
-                pendingCatalogLoads = (pendingCatalogLoads + 1)
-                loadCatalogPipeline(addon, catalog, generation)
-            }
-        }
     }
 
     private suspend fun updateCatalogRows() = updateCatalogRowsPipeline()

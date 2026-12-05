@@ -294,16 +294,8 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             return "$catalogName - $typeLabel"
         }
 
-        // Determine which home catalogs to load eagerly vs lazily.
-        // Grid layout loads all catalogs eagerly since it doesn't support
-        // placeholder shimmer rows — all content must be available upfront.
-        // Wait for layout preferences if not yet ready, to avoid wrong eager/lazy split.
-        if (!_uiState.value.layoutPreferencesReady) {
-            _uiState.first { it.layoutPreferencesReady }
-        }
-        val isGridLayout = _uiState.value.homeLayout == HomeLayout.GRID
-        val eagerHomeCatalogs = if (isGridLayout) catalogsToLoad else catalogsToLoad.take(eagerCatalogLoadCount)
-        val lazyHomeCatalogs = if (isGridLayout) emptyList() else catalogsToLoad.drop(eagerCatalogLoadCount)
+        val eagerHomeCatalogs = catalogsToLoad.take(eagerCatalogLoadCount)
+        val lazyHomeCatalogs = catalogsToLoad.drop(eagerCatalogLoadCount)
 
         // Build placeholder descriptors for lazy catalogs
         synchronized(catalogStateLock) {
@@ -420,7 +412,18 @@ internal fun HomeViewModel.loadCatalogPipeline(
     requestedByUser: Boolean = false,
     forceReplace: Boolean = false
 ) {
+    val profile = profileManager.activeProfileId.value
     val loadJob = viewModelScope.launch {
+        val rowKey = catalogKey(addon.id, catalog.apiType, catalog.id)
+        val diskKey = listOf(profile.toString(), addon.baseUrl, rowKey, java.util.Locale.getDefault().toLanguageTag())
+        if (!isRefresh && readCatalogRow(rowKey) == null) {
+            val saved = withContext(Dispatchers.IO) { homeSnapshots.read(diskKey) }
+            if (generation != catalogLoadGeneration || profileManager.activeProfileId.value != profile) return@launch
+            if (saved != null && readCatalogRow(rowKey) == null) {
+                replaceCatalogRow(rowKey, saved)
+                scheduleUpdateCatalogRows()
+            }
+        }
         var hasCountedCompletion = false
         catalogLoadSemaphore.withPermit {
             if (generation != catalogLoadGeneration) return@withPermit
@@ -441,7 +444,7 @@ internal fun HomeViewModel.loadCatalogPipeline(
                 skipStep = skipStep,
                 supportsSkip = supportsSkip
             ).collect { result ->
-                if (generation != catalogLoadGeneration) return@collect
+                if (generation != catalogLoadGeneration || profileManager.activeProfileId.value != profile) return@collect
                 when (result) {
                     is NetworkResult.Success -> {
                         val key = catalogKey(
@@ -449,9 +452,10 @@ internal fun HomeViewModel.loadCatalogPipeline(
                             type = catalog.apiType,
                             catalogId = catalog.id
                         )
-                        if (!isRefresh || !mergeRefreshedCatalogRow(key, result.data, requestedByUser, forceReplace)) {
+                        if (!mergeRefreshedCatalogRow(key, result.data, requestedByUser, forceReplace)) {
                             replaceCatalogRow(key, result.data)
                         }
+                        launch(Dispatchers.IO) { homeSnapshots.save(diskKey, result.data) }
                         // Trigger MDBList batch for newly loaded catalog data.
                         onCatalogRowItemsChanged(key)
                         // Remove placeholder descriptor now that real data is available
@@ -737,7 +741,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                     } else {
                         val placeholder = placeholdersByKey[key]
                         if (placeholder != null) {
-                        if (currentLayout == HomeLayout.MODERN) {
+                        if (currentLayout != HomeLayout.CLASSIC) {
                             add(HomeRow.PlaceholderCatalog(
                                 catalogKey = placeholder.catalogKey,
                                 stableCatalogKey = catalogRowStableKey(
@@ -856,7 +860,8 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                         }
                     }
                     is HomeRow.PlaceholderCatalog -> {
-                        // Grid layout: skip placeholders (grid loads all at once)
+                        add(GridItem.SectionDivider(homeRow.catalogName, homeRow.catalogId,
+                            homeRow.addonBaseUrl, homeRow.addonId, homeRow.apiType, homeRow.catalogKey))
                     }
                 }
             }

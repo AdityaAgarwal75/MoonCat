@@ -48,7 +48,14 @@ object MoonCatSourceRace {
         try {
             var received = 0
             while (received < jobs.size && samples.isEmpty()) {
-                results.receive()?.let(samples::add)
+                val ready = results.receive()
+                if (ready != null) {
+                    samples.add(ready)
+                    val (stream, sample) = ready
+                    if (MoonCatSourcePolicy.languageTier(stream, preferredLanguage) == 0 &&
+                        MoonCatSourcePolicy.qualityTier(stream) == 0 && sample.bytesPerSecond >= 1_000_000.0 &&
+                        MoonCatSourcePolicy.suitable(stream, allow4k = allow4k)) return@coroutineScope stream
+                }
                 received++
             }
             withTimeoutOrNull(350L) {

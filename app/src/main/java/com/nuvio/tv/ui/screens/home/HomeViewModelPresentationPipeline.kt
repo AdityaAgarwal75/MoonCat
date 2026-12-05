@@ -253,11 +253,6 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
                     )
                 }
                 if (shouldRefreshCatalogPresentation) {
-                    // When switching to GRID layout, load all pending lazy catalogs
-                    // since grid doesn't support placeholder shimmer rows.
-                    if (prefs.layout == HomeLayout.GRID) {
-                        loadAllPendingLazyCatalogs()
-                    }
                     // When hero catalog keys change, load any hero catalogs
                     // not yet in catalogsMap (e.g., after startup race or
                     // when user changes hero selection in settings).
@@ -557,6 +552,11 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
         deferredEnrichItem = item
         return
     }
+    if (pendingTmdbEnrichItemId != item.id) {
+        tmdbEnrichFocusJob?.cancel()
+        pendingTmdbEnrichItemId = null
+        backgroundFocusMetaJob?.cancel()
+    }
     if (item.id in prefetchedTmdbIds || item.id in prefetchedExternalMetaIds) {
         // Only external enrichment re-opens this gate, so a cached external result still shuts out
         // an unresolved TMDB fetch. That is unchanged from before and deliberate: TMDB is never
@@ -587,12 +587,12 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
             if (_enrichingItemId.value == item.id) setEnrichingItemId(null)
             // Still prefetch full meta in background for instant detail screen.
             if (item.id !in backgroundMetaPrefetchedIds) {
-                backgroundMetaPrefetchedIds.add(item.id)
-                viewModelScope.launch {
-                    metaRepository.getMetaFromAllAddons(
-                        type = item.apiType,
-                        id = item.id
-                    ).first { it !is NetworkResult.Loading }
+                backgroundFocusMetaJob?.cancel()
+                backgroundFocusMetaJob = viewModelScope.launch {
+                    delay(HomeViewModel.EXTERNAL_META_PREFETCH_FOCUS_DEBOUNCE_MS)
+                    metaRepository.getMetaFromAllAddons(item.apiType, item.id)
+                        .first { it !is NetworkResult.Loading }
+                    backgroundMetaPrefetchedIds.add(item.id)
                 }
             }
             return

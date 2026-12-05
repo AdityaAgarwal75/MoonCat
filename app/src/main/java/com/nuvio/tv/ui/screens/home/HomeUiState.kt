@@ -179,7 +179,8 @@ sealed class GridItem {
         val catalogId: String,
         val addonBaseUrl: String,
         val addonId: String,
-        val type: String
+        val type: String,
+        val pendingCatalogKey: String? = null
     ) : GridItem()
     @Immutable
     data class Content(

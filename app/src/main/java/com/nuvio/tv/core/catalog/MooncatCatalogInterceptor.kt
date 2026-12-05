@@ -22,6 +22,8 @@ class MooncatCatalogInterceptor(
     private data class Cached(val at: Long, val json: String)
     private val cache = ConcurrentHashMap<String, Cached>()
 
+    private val refreshing = ConcurrentHashMap.newKeySet<String>()
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.url.host != HOST) return chain.proceed(request)
@@ -122,22 +124,33 @@ class MooncatCatalogInterceptor(
         val cached = cache[url]
         val age = System.currentTimeMillis() - (cached?.at ?: 0L)
         if (cached != null && age < TimeUnit.MINUTES.toMillis(15)) return cached.json
-        try {
-            client.newCall(Request.Builder().url(url).header("User-Agent", "MoonCat/1.0").build()).execute().use {
-                if (!it.isSuccessful) throw IOException("Catalog HTTP ${it.code}")
-                val json = it.body?.string() ?: throw IOException("Empty catalog")
-                if (cache.size >= 96 && !cache.containsKey(url)) {
-                    cache.entries.minByOrNull { entry -> entry.value.at }?.let { entry ->
-                        cache.remove(entry.key, entry.value)
+        val call = client.newCall(Request.Builder().url(url).header("User-Agent", "MoonCat/1.0").build())
+        if (cached != null && age < TimeUnit.HOURS.toMillis(24)) {
+            if (refreshing.add(url)) call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) { refreshing.remove(url) }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use { storeResponse(url, it) }
+                    } catch (_: IOException) {
+                        // Keep the last usable response.
+                    } finally {
+                        refreshing.remove(url)
                     }
                 }
-                cache[url] = Cached(System.currentTimeMillis(), json)
-                return json
-            }
-        } catch (error: IOException) {
-            if (cached != null && age < TimeUnit.HOURS.toMillis(24)) return cached.json
-            throw error
+            })
+            return cached.json
         }
+        return call.execute().use { storeResponse(url, it) }
+    }
+
+    private fun storeResponse(url: String, response: Response): String {
+        if (!response.isSuccessful) throw IOException("Catalog HTTP ${response.code}")
+        val json = response.body?.string() ?: throw IOException("Empty catalog")
+        if (cache.size >= 96 && !cache.containsKey(url)) {
+            cache.entries.minByOrNull { it.value.at }?.let { cache.remove(it.key, it.value) }
+        }
+        cache[url] = Cached(System.currentTimeMillis(), json)
+        return json
     }
 
     private fun response(request: Request, code: Int, json: String) = Response.Builder().request(request)
