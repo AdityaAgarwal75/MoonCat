@@ -220,8 +220,7 @@ fun PlayerScreen(
 
     var intermissionOpen by androidx.compose.runtime.saveable.rememberSaveable(uiState.currentVideoId) { mutableStateOf(false) }
     val openIntermission = {
-        if (viewModel.uiState.value.isPlaying) viewModel.onEvent(PlayerEvent.OnPlayPause)
-        viewModel.onEvent(PlayerEvent.OnDismissMoreDialog)
+        viewModel.pauseForIntermission()
         intermissionOpen = true
     }
     if (intermissionOpen) {

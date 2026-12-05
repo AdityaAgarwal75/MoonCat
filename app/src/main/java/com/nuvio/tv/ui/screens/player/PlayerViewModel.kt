@@ -304,6 +304,13 @@ class PlayerViewModel @Inject constructor(
         restoreReplaySubtitles = null
     }
 
+    fun pauseForIntermission() {
+        controller.userPausedManually = true
+        controller.shouldEnforceAutoplayOnFirstReady = false
+        controller.pauseForStillWatchingPrompt()
+        controller.onEvent(PlayerEvent.OnDismissMoreDialog)
+    }
+
     fun catchThatLine() {
         finishLineReplay()
         val state = uiState.value
