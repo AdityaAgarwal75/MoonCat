@@ -1,0 +1,52 @@
+name: Stage signed TV candidates for device trials
+on:
+  push:
+    branches: [qa/fire-tv-device-comparison]
+    paths: ['.github/workflows/draft-tv-candidates.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 3.0.0-alpha.12
+            build: 47473995337
+            checks: '47473995269'
+            sha: 00b8e27ef4cea76538cb9ac7552d805a66999fe8
+          - version: 3.0.0-alpha.13
+            build: 47520883171
+            checks: '47520883156 47520883198'
+            sha: d72930de3327eb305056f69a4ff012e59e4c3f47
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ matrix.sha }}
+      VERSION: ${{ matrix.version }}
+      BUILD: ${{ matrix.build }}
+      CHECKS: ${{ matrix.checks }}
+    steps:
+      - name: Verify source revision and test results
+        run: |
+          for run in $BUILD $CHECKS; do
+            while true; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > run.json
+              test "$(jq -r .head_sha run.json)" = "$SHA"
+              if test "$(jq -r .status run.json)" = completed; then
+                test "$(jq -r .conclusion run.json)" = success
+                break
+              fi
+              sleep 40
+            done
+          done
+      - name: Retrieve signed build and create draft
+        run: |
+          gh run download "$BUILD" -R "$GITHUB_REPOSITORY" --dir artifact
+          cd "$(dirname "$(find artifact -name SHA256SUMS -print -quit)")"
+          sha256sum --check SHA256SUMS
+          apk="MoonCat-v$VERSION-FireTV.apk"
+          test -s "$apk"
+          gh release create "v$VERSION" "$apk" SHA256SUMS -R "$GITHUB_REPOSITORY" --target "$SHA" --draft --prerelease --title "MoonCat Fire TV $VERSION" --notes "Signed Fire TV device-test candidate. Unit and emulator checks passed. Physical Fire TV performance comparison pending."
