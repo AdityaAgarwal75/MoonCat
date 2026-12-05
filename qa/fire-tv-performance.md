@@ -2,7 +2,7 @@
 
 Use the same test stick, profile, catalogue ordering, network and fixture for every build. Install the signed builds in ascending version order on a test stick beginning at alpha.10. Complete onboarding, put a stable fixture poster on the first Home row, and visit Home once to prime the profile. Include separate fresh-install results. Record the Fire TV model, OS, layout, display refresh rate and network condition.
 
-The self-instrumenting benchmark in the baselineprofile module runs independently of the installed MoonCat app on Android API 28 or later. Build the helper with `bash gradlew :baselineprofile:assembleBenchmark`, install the resulting test helper APK on the test stick, then run the following against each already-installed build. Supply the accessible title of a real poster in the fixture. If the profile picker appears on launch, supply its label using an additional `-e profile "Profile name"` argument.
+The self-instrumenting benchmark in the baselineprofile module runs independently of the installed MoonCat app on Android API 28 or later. Build the helper with `bash gradlew :baselineprofile:assembleBenchmarkRelease`, install the resulting test helper APK on the test stick, then run the following against each already-installed build. Supply the accessible title of a real poster in the fixture. If the profile picker appears on launch, supply its label using an additional `-e profile "Profile name"` argument.
 
 ```sh
 adb shell am instrument -w -e class com.nuvio.tv.baselineprofile.FireTvHomeBenchmark -e measureHome true -e poster "Fixture film" com.nuvio.tv.baselineprofile/androidx.test.runner.AndroidJUnitRunner

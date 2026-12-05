@@ -17,12 +17,12 @@ jobs:
           cache: gradle
       - run: |
           "$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)" 'platforms;android-36' 'build-tools;36.0.0'
-          bash gradlew :baselineprofile:assembleBenchmark --max-workers=2
+          bash gradlew :baselineprofile:assembleBenchmarkRelease --max-workers=2
         env:
           CI_USE_DEBUG_SIGNING: 'true'
       - uses: actions/upload-artifact@v4
         with:
           name: FireTV-device-comparison
           path: |
-            baselineprofile/build/outputs/apk/benchmark/*.apk
+            baselineprofile/build/outputs/apk/**/*.apk
             qa/fire-tv-performance.md
