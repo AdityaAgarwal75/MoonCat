@@ -209,7 +209,13 @@ class StreamRepositoryImpl @Inject constructor(
             val requestId = addonVideoId(type, videoId, season, episode)
             val streamAddons = addons.filter { addon ->
                 addon.supportsStreamResource(requestType, requestId)
-            }.sortedByDescending(MoonCatStreamProviders::isTorrentio)
+            }.sortedBy { addon ->
+                when {
+                    MoonCatStreamProviders.isTorrentio(addon) -> 0
+                    addon.baseUrl.trimEnd('/') == "https://thepiratebay-plus.strem.fun" -> 2
+                    else -> 1
+                }
+            }
             val addonSlots = Semaphore(4)
             val availabilitySlots = Semaphore(2)
             val resultMutex = Mutex()
