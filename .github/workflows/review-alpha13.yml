@@ -1,0 +1,27 @@
+name: Inspect alpha.13 TV captures
+on:
+  push:
+    branches: [qa/review-alpha13-tv]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  captures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MoonCat-release-smoke
+          run-id: 47520883156
+          github-token: ${{ github.token }}
+      - name: Collect three emulator screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in 01-startup 02-profile-home 03-navigation; do
+            png="$(find . -name "$f.png" -print -quit)"
+            convert "$png" -resize 960x540 /tmp/capture.jpg
+            jq -n --arg data "$(base64 -w0 /tmp/capture.jpg)" '{content:$data,encoding:"base64"}' > /tmp/image.json
+            hash="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/blobs" --input /tmp/image.json --jq .sha)"
+            echo "::notice title=$f::$hash"
+          done
