@@ -1,8 +1,9 @@
 package com.nuvio.tv.core.mooncat
 
-import android.graphics.SurfaceTexture
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
 import android.os.SystemClock
-import android.view.Surface
+import android.view.SurfaceView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -38,11 +39,12 @@ class FirstFrameRaceTest {
         val selected = SystemClock.elapsedRealtime()
         val frame = CountDownLatch(1)
         val ended = CountDownLatch(1)
-        val texture = SurfaceTexture(false)
-        val surface = Surface(texture)
+        val activity = ActivityScenario.launch(ComponentActivity::class.java)
         lateinit var player: ExoPlayer
         try {
-            instrument.runOnMainSync {
+            activity.onActivity { host ->
+                val surface = SurfaceView(host)
+                host.setContentView(surface)
                 player = ExoPlayer.Builder(instrument.targetContext).build()
                 player.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { frame.countDown() }
@@ -50,7 +52,7 @@ class FirstFrameRaceTest {
                         if (state == Player.STATE_ENDED) ended.countDown()
                     }
                 })
-                player.setVideoSurface(surface)
+                player.setVideoSurfaceView(surface)
                 player.setMediaItem(MediaItem.fromUri(requireNotNull(result.stream?.url)))
                 player.prepare()
                 player.play()
@@ -60,8 +62,7 @@ class FirstFrameRaceTest {
             assertTrue("Playback reaches end", ended.await(15, TimeUnit.SECONDS))
         } finally {
             instrument.runOnMainSync { player.release() }
-            surface.release()
-            texture.release()
+            activity.close()
         }
     }
 }
