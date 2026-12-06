@@ -103,70 +103,49 @@ class PlaybackSourceSession(
         probeDirect: suspend (List<Stream>) -> Stream?,
         prepareTorrent: suspend (List<Stream>) -> Stream?
     ): Stream? = coroutineScope {
-        val first = snapshots.first { it.candidates.isNotEmpty() || it.complete }
-        if (first.candidates.isEmpty()) return@coroutineScope null
-        if (!first.complete) {
-            withTimeoutOrNull(languageGraceMs) { snapshots.first { it.complete } }
-        }
-        val attempted = mutableSetOf<String>()
-        var torrentFallback: Stream? = null
-        while (true) {
-            val snapshot = snapshots.first { state ->
-                state.complete || state.candidates.any { it.playbackRequestKey() !in attempted }
-            }
-            val candidates = probeBatch(snapshot.candidates.filter { it.playbackRequestKey() !in attempted }, language)
-            // These routes must be resolved by the normal player, not an HTTP sample.
-            candidates.firstOrNull { it.serverTarget != null || it.isYouTube() ||
-                (it.isDirectDebrid() && it.getStreamUrl() == null) }?.let { return@coroutineScope it }
-            if (candidates.isEmpty()) return@coroutineScope torrentFallback
-            val direct = candidates.filterNot { it.isTorrent() }.filter { it.getStreamUrl() != null }
-            val torrentCandidates = candidates.filter { it.isTorrent() }
-            // Let three providers compete even if the first supplies most of the shortlist.
-            val torrents = (torrentCandidates.distinctBy { it.addonName.trim().lowercase() }.take(3) + torrentCandidates)
-                .distinctBy { it.playbackRequestKey() }.take(MoonCatTorrentRace.MAX_CANDIDATES)
-            val ignored = candidates.filterNot { it in direct || it.isTorrent() }
-            attempted.addAll((direct + torrents + ignored).map { it.playbackRequestKey() })
-            val results = Channel<Stream?>(2)
-            val jobs = listOfNotNull(
-                direct.takeIf { it.isNotEmpty() }?.let { sources -> launch {
-                    val result = try { withTimeoutOrNull(5_000L) { probeDirect(sources) } }
-                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                    results.send(result)
-                } },
-                torrents.takeIf { it.isNotEmpty() }?.let { sources -> launch {
-                    val result = try { withTimeoutOrNull(torrentReadyTimeoutMs) { prepareTorrent(sources) } }
-                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                    results.send(result)
-                } }
-            )
-            try {
-                var remaining = jobs.size
-                while (remaining > 0) {
-                    remaining--
-                    val ready = results.receive() ?: continue
-                    if (remaining == 0 || MoonCatSourcePolicy.qualityTier(ready) == 0) return@coroutineScope ready
-                    // Both transports are already running. Give a near-ready 1080p stream
-                    // a brief chance without waiting for a stalled competing transport.
-                    val alternate = withTimeoutOrNull(250L) { results.receive() }
-                    return@coroutineScope if (alternate != null &&
-                        MoonCatSourcePolicy.qualityTier(alternate) == 0 &&
-                        MoonCatSourcePolicy.languageTier(alternate, language) <= MoonCatSourcePolicy.languageTier(ready, language)
-                    ) alternate else ready
+        val results = Channel<Stream?>(2)
+        val jobs = listOf(false, true).map { torrent ->
+            launch {
+                val attempted = mutableSetOf<String>()
+                while (true) {
+                    fun eligible(stream: Stream) = stream.isTorrent() == torrent && stream.playbackRequestKey() !in attempted
+                    val snapshot = snapshots.first { it.complete || it.candidates.any(::eligible) }
+                    val ranked = probeBatch(snapshot.candidates.filter(::eligible), language)
+                    if (ranked.isEmpty()) break
+                    val batch = if (torrent) {
+                        (ranked.distinctBy { it.addonName.trim().lowercase() } + ranked)
+                            .distinctBy { it.playbackRequestKey() }.take(MoonCatTorrentRace.MAX_CANDIDATES)
+                    } else ranked
+                    attempted.addAll(batch.map { it.playbackRequestKey() })
+                    val routed = batch.firstOrNull { it.serverTarget != null || it.isYouTube() ||
+                        (it.isDirectDebrid() && it.getStreamUrl() == null) }
+                    val winner = routed ?: try {
+                        if (torrent) withTimeoutOrNull(torrentReadyTimeoutMs) { prepareTorrent(batch) }
+                        else {
+                            val urls = batch.filter { it.getStreamUrl() != null }
+                            if (urls.isEmpty()) null else withTimeoutOrNull(5_000L) { probeDirect(urls) }
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                    if (winner != null) {
+                        results.send(winner)
+                        return@launch
+                    }
                 }
-            } finally {
-                jobs.forEach { it.cancel() }
-                results.close()
-            }
-            // If no preload is ready, let the normal player start the best HD torrent.
-            // Manual selection already uses this same playback path. Metadata can take
-            // longer than the bounded race, and the player has its own failure recovery.
-            if (torrentFallback == null) torrentFallback = torrents.firstOrNull()
-            val latest = snapshots.value
-            if (latest.candidates.none { it.playbackRequestKey() !in attempted }) {
-                if (latest.complete) return@coroutineScope torrentFallback
+                results.send(null)
             }
         }
-        @Suppress("UNREACHABLE_CODE") null
+        try {
+            val first = results.receive()
+            if (first == null) return@coroutineScope results.receive() ?: deadlineFallback(snapshots.value.candidates, language)
+            if (MoonCatSourcePolicy.qualityTier(first) == 0) return@coroutineScope first
+            val alternate = withTimeoutOrNull(250L) { results.receive() }
+            if (alternate != null && MoonCatSourcePolicy.qualityTier(alternate) == 0 &&
+                MoonCatSourcePolicy.languageTier(alternate, language) <= MoonCatSourcePolicy.languageTier(first, language)
+            ) alternate else first
+        } finally {
+            jobs.forEach { it.cancel() }
+        }
     }
 
     /** Reserve slots for both transports and language fallbacks before filling the batch.
@@ -185,7 +164,7 @@ class PlaybackSourceSession(
         }
         // Reserve providers BEFORE filling the fixed batch. Reserving them after
         // truncation silently excluded TorrentsDB behind many Torrentio releases.
-        ranked.distinctBy { it.addonName.trim().lowercase() }.take(3).forEach {
+        ranked.distinctBy { it.addonName.trim().lowercase() }.take(MoonCatTorrentRace.MAX_CANDIDATES).forEach {
             batch[it.playbackRequestKey()] = it
         }
         for (torrent in listOf(false, true)) {

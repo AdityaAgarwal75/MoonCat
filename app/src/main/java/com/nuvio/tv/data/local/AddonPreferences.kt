@@ -26,6 +26,8 @@ class AddonPreferences @Inject constructor(
 ) {
     companion object {
         private const val FEATURE = "addon_preferences"
+        internal const val COMET_MIDNIGHT = "https://cometfortheweebs.midnightignite.me"
+        internal const val MEDIAFUSION_MIDNIGHT = "https://mediafusionfortheweebs.midnightignite.me"
         private const val TORRENTS_DB = "https://torrentsdb.com"
     }
 
@@ -109,14 +111,15 @@ class AddonPreferences @Inject constructor(
                 // Separate migration: add the requested provider for existing profiles once.
             }
             store(profileId).edit { prefs ->
-                val pirateMarker = booleanPreferencesKey("mooncat_piratebay_plus_added_v1")
-                if (prefs[pirateMarker] != true) {
+                val expanded = booleanPreferencesKey("mooncat_midnight_sources_alpha14")
+                if (prefs[expanded] != true) {
                     val current = getCurrentList(prefs, profileId)
-                    val provider = "https://thepiratebay-plus.strem.fun"
-                    if (current.none { canonicalizeUrl(it).equals(provider, ignoreCase = true) }) {
-                        prefs[orderedUrlsKey] = gson.toJson(current + provider)
+                    val missing = listOf(COMET_MIDNIGHT, MEDIAFUSION_MIDNIGHT).filter { provider ->
+                        val host = java.net.URI(provider).host
+                        current.none { runCatching { java.net.URI(it).host }.getOrNull().equals(host, true) }
                     }
-                    prefs[pirateMarker] = true
+                    if (missing.isNotEmpty()) prefs[orderedUrlsKey] = gson.toJson(current + missing)
+                    prefs[expanded] = true
                 }
             }
         }
@@ -285,7 +288,8 @@ class AddonPreferences @Inject constructor(
         "https://v3-channels.strem.io",
         if (profileId == 1) "https://torrentio.strem.fun/language=hindi"
         else "https://torrentio.strem.fun/language=english",
-        "https://thepiratebay-plus.strem.fun",
-        TORRENTS_DB
+        TORRENTS_DB,
+        COMET_MIDNIGHT,
+        MEDIAFUSION_MIDNIGHT
     )
 }

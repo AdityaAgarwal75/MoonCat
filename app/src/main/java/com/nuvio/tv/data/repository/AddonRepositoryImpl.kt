@@ -308,7 +308,7 @@ class AddonRepositoryImpl(
         return when (val result = safeApiCall(context) { api.getManifest(manifestUrl) }) {
             is NetworkResult.Success -> {
                 val addon = result.data.toDomain(cleanBaseUrl).let { manifest ->
-                    if (cleanBaseUrl in setOf("https://mediafusion.elfhosted.com", "https://torrentsdb.com", "https://hdhub.thevolecitor.qzz.io")) {
+                    if (cleanBaseUrl in setOf(com.nuvio.tv.data.local.AddonPreferences.MEDIAFUSION_MIDNIGHT, "https://mediafusion.elfhosted.com", "https://torrentsdb.com", "https://hdhub.thevolecitor.qzz.io")) {
                         manifest.copy(catalogs = emptyList())
                     } else manifest
                 }

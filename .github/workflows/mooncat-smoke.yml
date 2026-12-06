@@ -1,7 +1,7 @@
 name: MoonCat optimized-release emulator smoke
 on:
   push:
-    branches: [candidate/fire-tv-alpha12, feature/fire-tv-movie-night, fix/fire-tv-autoplay-v1.0.7]
+    branches: [fix/source-handoff-alpha6, candidate/fire-tv-alpha12, feature/fire-tv-movie-night, fix/fire-tv-autoplay-v1.0.7]
     paths: ['app/**', 'scripts/**', '.github/workflows/mooncat-smoke.yml']
   workflow_dispatch:
 permissions:
