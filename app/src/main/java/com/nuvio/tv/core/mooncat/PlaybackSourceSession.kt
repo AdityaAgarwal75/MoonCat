@@ -109,9 +109,24 @@ class PlaybackSourceSession(
                 val attempted = mutableSetOf<String>()
                 while (true) {
                     fun eligible(stream: Stream) = stream.isTorrent() == torrent && stream.playbackRequestKey() !in attempted
-                    val snapshot = snapshots.first { it.complete || it.candidates.any(::eligible) }
-                    val ranked = probeBatch(snapshot.candidates.filter(::eligible), language)
-                    if (ranked.isEmpty()) break
+                    var snapshot = snapshots.first { it.complete || it.candidates.any(::eligible) }
+                    // Give another index a brief chance to join the first native preload.
+                    // Direct probes proceed independently throughout this window.
+                    if (torrent && attempted.isEmpty() && !snapshot.complete &&
+                        snapshot.candidates.filter(::eligible).distinctBy { it.addonName }.size == 1) {
+                        withTimeoutOrNull(120L) {
+                            snapshots.first { state -> state.complete ||
+                                state.candidates.filter(::eligible).distinctBy { it.addonName }.size > 1 }
+                        }
+                        snapshot = snapshots.value
+                    }
+                    val available = snapshot.candidates.filter(::eligible)
+                    if (available.isEmpty() && snapshot.complete) break
+                    val ranked = probeBatch(available, language)
+                    if (ranked.isEmpty()) {
+                        attempted.addAll(available.map { it.playbackRequestKey() })
+                        continue
+                    }
                     val batch = if (torrent) {
                         (ranked.distinctBy { it.addonName.trim().lowercase() } + ranked)
                             .distinctBy { it.playbackRequestKey() }.take(MoonCatTorrentRace.MAX_CANDIDATES)

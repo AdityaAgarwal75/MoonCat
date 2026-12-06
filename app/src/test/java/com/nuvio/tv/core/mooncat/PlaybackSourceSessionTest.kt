@@ -52,6 +52,20 @@ class PlaybackSourceSessionTest {
         assertEquals(torrent, PlaybackSourceSession().select(states, "hi", { null }, { null }))
     }
 
+    @Test fun `nearby torrent providers share the first native preload`() = runTest {
+        val slow = source("720p Hindi").copy(infoHash = "slow")
+        val hd = source("1080p Hindi").copy(infoHash = "hd", addonName = "Comet")
+        val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(slow)))
+        val choice = async { PlaybackSourceSession().select(states, "hi", { null }, { batch ->
+            assertTrue(slow in batch && hd in batch)
+            hd
+        }) }
+        advanceTimeBy(60)
+        states.value = PlaybackSourceSession.Snapshot(listOf(slow, hd), true)
+        assertEquals(hd, choice.await())
+        assertEquals(60L, testScheduler.currentTime)
+    }
+
     @Test fun `a late direct source starts while an earlier torrent is still connecting`() = runTest {
         val torrent = source("1080p Hindi").copy(infoHash = "slow")
         val http = source("1080p Hindi", "https://cdn.example/ready")
@@ -62,10 +76,10 @@ class PlaybackSourceSessionTest {
                 try { awaitCancellation() } finally { stopped = true }
             })
         }
-        advanceTimeBy(80)
+        advanceTimeBy(180)
         states.value = PlaybackSourceSession.Snapshot(listOf(torrent, http), complete = true)
         assertEquals(http, winner.await())
-        assertEquals(80L, testScheduler.currentTime)
+        assertEquals(180L, testScheduler.currentTime)
         assertTrue(stopped)
     }
 
