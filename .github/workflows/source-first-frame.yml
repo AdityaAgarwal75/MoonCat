@@ -1,0 +1,48 @@
+name: TV source race to first frame
+on:
+  push:
+    branches: [qa/source-race-alpha14]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: source-frame-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI_USE_DEBUG_SIGNING: 'true'
+      GRADLE_OPTS: '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build instrumentation APKs
+        run: |
+          "$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)" 'platforms;android-36' 'build-tools;36.0.0'
+          bash gradlew :app:assembleFullDebug :app:assembleFullDebugAndroidTest -PmooncatAbi=x86 --max-workers=2
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p /tmp/mooncat-media
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=12 -t 4 -c:v libx264 -threads 2 -preset ultrafast -pix_fmt yuv420p -movflags +faststart /tmp/mooncat-media/film.mp4
+          python3 -m http.server 8914 --bind 127.0.0.1 --directory /tmp/mooncat-media >/tmp/mooncat-http.log 2>&1 &
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          script: |
+            adb reverse tcp:8914 tcp:8914
+            bash gradlew :app:connectedFullDebugAndroidTest -PmooncatAbi=x86 -Pandroid.testInstrumentationRunnerArguments.class=com.nuvio.tv.core.mooncat.FirstFrameRaceTest --max-workers=2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-first-frame-results
+          path: app/build/outputs/androidTest-results/connected/
