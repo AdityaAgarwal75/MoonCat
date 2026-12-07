@@ -294,8 +294,14 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             return "$catalogName - $typeLabel"
         }
 
-        val eagerHomeCatalogs = catalogsToLoad.take(eagerCatalogLoadCount)
-        val lazyHomeCatalogs = catalogsToLoad.drop(eagerCatalogLoadCount)
+        // Populate Home even on a cold start when every remote index times out.
+        // Only schedule enabled shelves, and preserve the user's display order below.
+        val (bundledCatalogs, remoteCatalogs) = catalogsToLoad.partition { (addon, catalog) ->
+            addon.baseUrl in setOf("https://catalog.mooncat.local/hi", "https://catalog.mooncat.local/en") &&
+                catalog.id in setOf("hindi-serials", "open-films")
+        }
+        val eagerHomeCatalogs = bundledCatalogs + remoteCatalogs.take(eagerCatalogLoadCount)
+        val lazyHomeCatalogs = remoteCatalogs.drop(eagerCatalogLoadCount)
 
         // Build placeholder descriptors for lazy catalogs
         synchronized(catalogStateLock) {
@@ -304,7 +310,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         }
         lazyLoadRequestedKeys.clear()
 
-        (eagerHomeCatalogs + lazyHomeCatalogs).forEach { (addon, catalog) ->
+        catalogsToLoad.forEach { (addon, catalog) ->
             val key = catalogKey(addonId = addon.id, type = catalog.apiType, catalogId = catalog.id)
             synchronized(catalogStateLock) {
                 placeholderDescriptors.add(

@@ -4,6 +4,7 @@ import pathlib
 import re
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from smoke_assertions import assert_app_runtime_healthy
 
 out = pathlib.Path('smoke-results')
@@ -29,7 +30,24 @@ adb('install', '-r', str(apk))
 launch = adb('shell', 'am', 'start', '-W', '-n', f'{package}/{launcher}')
 (out / 'launch.txt').write_bytes(launch)
 assert b'Error:' not in launch, launch.decode(errors='replace')
-time.sleep(15)
+# Cold starts must show actual catalog content even if remote providers are down.
+deadline = time.monotonic() + 45
+markers = ('hindi tv serials', 'open film screening room', 'popular hindi', 'top 10 hindi',
+           'popular english', 'top 10 english', 'sintel', 'anupama', 'tears of steel')
+while time.monotonic() < deadline:
+    adb('shell', 'uiautomator', 'dump', '/sdcard/cold-home.xml', check=False)
+    hierarchy = adb('shell', 'cat', '/sdcard/cold-home.xml', check=False)
+    try:
+        nodes = ET.fromstring(hierarchy).iter('node')
+        labels = [node.get(key, '').lower() for node in nodes for key in ('text', 'content-desc')]
+    except ET.ParseError:
+        labels = []
+    if any(marker in label for label in labels for marker in markers):
+        break
+    time.sleep(2)
+else:
+    capture('cold-home-failed')
+    raise AssertionError('Cold Home never displayed a bundled or popular catalog')
 capture('01-startup')
 adb('shell', 'input', 'keyevent', 'KEYCODE_DPAD_CENTER')
 time.sleep(15)
