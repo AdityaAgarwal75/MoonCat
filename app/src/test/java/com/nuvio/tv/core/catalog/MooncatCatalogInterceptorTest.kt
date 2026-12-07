@@ -20,6 +20,26 @@ class MooncatCatalogInterceptorTest {
         return OkHttpClient.Builder().addInterceptor(MooncatCatalogInterceptor(provider)).build()
     }
 
+    @Test fun screeningRoomReturnsMatchingLocalMetadataAndDirectSources() {
+        val http = client("") { fail("Open film lookup contacted a remote index") }
+        fun get(path: String) = http.newCall(Request.Builder()
+            .url("https://catalog.mooncat.local/en/$path").build()).execute().use {
+            assertEquals(200, it.code)
+            JsonParser.parseString(it.body!!.string()).asJsonObject
+        }
+        val shelf = get("catalog/movie/open-films.json").getAsJsonArray("metas")
+        assertEquals(2, shelf.size())
+        for (film in shelf) {
+            val id = film.asJsonObject["id"].asString
+            assertEquals(id, get("meta/movie/$id.json")["meta"].asJsonObject["id"].asString)
+            val streams = get("stream/movie/$id.json")["streams"].asJsonArray
+            assertTrue(streams.any { it.asJsonObject["name"].asString.contains("1080p") })
+            assertTrue(streams.all { it.asJsonObject["url"].asString.startsWith("https://") })
+        }
+        assertEquals(0, get("stream/movie/tt0000000.json")["streams"].asJsonArray.size())
+        assertEquals(0, get("catalog/movie/open-films/skip=2.json")["metas"].asJsonArray.size())
+    }
+
     @Test fun languageShelfUsesOriginalLanguageCatalogAndRetainsPagination() {
         var providerUrl = ""
         val client = client("{\"metas\":[]}") { providerUrl = it }

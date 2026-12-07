@@ -1,7 +1,9 @@
-# MoonCat Fire TV alpha.14
+# MoonCat TV 3.0.0-alpha.15
 
-Comet and MediaFusion (Midnight instances) join the default source list. Existing profiles receive the new providers once. Custom providers and current enabled states are retained.
+The Fire TV launcher now features a sleepy lilac kitten curled into a crescent moon.
 
-Direct-stream checks and torrent readiness checks now follow incoming provider results independently. A working direct stream can start while an earlier torrent is still connecting. The shortlist reserves space across four providers while keeping the existing cap on simultaneous torrent preloads. Playback still prefers ready 1080p sources.
-
-This signed Fire TV APK updates alpha.13 in place. Source availability varies by title and network.
+- Browse the Open film screening room for Sintel and Tears of Steel. These titles have direct English streams from the Blender Foundation and Xiph. Settings → About → Try an HD film opens Sintel through the normal playback flow.
+- Autoplay looks for a labelled 1080p release and excludes recognized camera releases, UHD, and explicitly empty swarms. Manual selection is available for other resolutions. Installed providers still race direct and torrent candidates independently.
+- Browse Hindi and English movie and series shelves, including popularity-ranked Top 10 lists. Repeated catalog requests can share a result.
+- Browse studio collections while their local catalog loads. Movie Night is hidden from the TV sidebar.
+- Settings → About → Factory reset MoonCat clears local app data after confirmation.

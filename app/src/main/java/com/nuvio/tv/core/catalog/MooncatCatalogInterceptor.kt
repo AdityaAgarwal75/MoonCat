@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.nuvio.tv.domain.model.*
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.IOException
@@ -16,11 +17,14 @@ import java.util.concurrent.TimeUnit
 /** App-owned discovery descriptor. Public providers are called over verified HTTPS. */
 class MooncatCatalogInterceptor(
     private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
+        .readTimeout(15, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build(),
+    private val tmdbApiKey: () -> String = { "" }
 ) : Interceptor {
     private val gson = Gson()
     private data class Cached(val at: Long, val json: String)
     private val cache = ConcurrentHashMap<String, Cached>()
+
+    private val coldRequestLocks = Array(64) { Any() }
 
     private val refreshing = ConcurrentHashMap.newKeySet<String>()
 
@@ -31,7 +35,11 @@ class MooncatCatalogInterceptor(
         val language = parts.firstOrNull()?.takeIf { it == "hi" } ?: "en"
         return try {
             val json = if (parts.lastOrNull() == "manifest.json") gson.toJson(manifest("https://$HOST/$language"))
-            else if (parts.getOrNull(1) == "catalog") {
+            else if (parts.size == 4 && parts[1] in setOf("stream", "meta") && parts[2] == "movie") {
+                val id = parts[3].removeSuffix(".json")
+                if (parts[1] == "stream") gson.toJson(mapOf("streams" to OpenFilms.streams(id)))
+                else gson.toJson(mapOf("meta" to OpenFilms.titles[id]))
+            } else if (parts.getOrNull(1) == "catalog") {
                 val type = parts.getOrNull(2) ?: throw IOException("Missing type")
                 val id = parts.getOrNull(3)?.removeSuffix(".json") ?: throw IOException("Missing catalog")
                 val extra = parts.getOrNull(4)?.removeSuffix(".json").orEmpty().split('&').mapNotNull {
@@ -47,6 +55,19 @@ class MooncatCatalogInterceptor(
     }
 
     private fun catalog(language: String, type: String, id: String, skip: Int): String {
+        if (id == "open-films" && type == "movie") return gson.toJson(mapOf("metas" to OpenFilms.titles.values.drop(skip)))
+        if (id.startsWith("popular-") || id.startsWith("top10-")) {
+            val lang = id.substringAfter('-')
+            require(lang in setOf("hi", "en"))
+            val topTen = id.startsWith("top10-")
+            if (topTen && skip > 0) return """{"metas":[]}"""
+            val config = if (lang == "hi") HINDI_CONFIG else ENGLISH_CONFIG
+            val data = discoverByPopularity(lang, type, skip)
+                ?: getJson("$TMDB/$config/catalog/$type/tmdb.language/skip=$skip.json")
+            if (!topTen) return data
+            val titles = gson.fromJson(data, JsonObject::class.java).getAsJsonArray("metas")
+            return gson.toJson(mapOf("metas" to titles.take(10)))
+        }
         if (id == "airing") return airing(language, skip)
         if (id == "hindi-serials" && type == "series") return gson.toJson(mapOf("metas" to hindiTvSerials().drop(skip).take(20)))
         if (id == "anime-upcoming") return upcomingAnime(skip)
@@ -83,6 +104,37 @@ class MooncatCatalogInterceptor(
             }
         }
         return getJson(url)
+    }
+
+    private fun discoverByPopularity(language: String, type: String, skip: Int): String? {
+        val key = tmdbApiKey().takeIf { it.isNotBlank() } ?: return null
+        val series = type == "series"
+        val endpoint = if (series) "tv" else "movie"
+        val url = "https://api.themoviedb.org/3/discover/$endpoint".toHttpUrl().newBuilder()
+            .addQueryParameter("api_key", key)
+            .addQueryParameter("with_original_language", language)
+            .addQueryParameter("sort_by", "popularity.desc")
+            .addQueryParameter(if (series) "first_air_date.lte" else "primary_release_date.lte", LocalDate.now().toString())
+            .addQueryParameter("page", (skip / 20 + 1).toString())
+            .build()
+        return try {
+            val page = gson.fromJson(getJson(url.toString()), JsonObject::class.java)
+            val metas = page.getAsJsonArray("results").drop(skip % 20).map { item ->
+                val title = item.asJsonObject
+                JsonObject().apply {
+                    addProperty("id", "tmdb:" + title.get("id").asInt)
+                    addProperty("type", type)
+                    add("name", title.get(if (series) "name" else "title"))
+                    add("description", title.get("overview"))
+                    title.get("poster_path")?.takeUnless { it.isJsonNull }?.let {
+                        addProperty("poster", "https://image.tmdb.org/t/p/w342" + it.asString)
+                    }
+                }
+            }
+            gson.toJson(mapOf("metas" to metas))
+        } catch (_: IOException) {
+            null
+        }
     }
 
     private fun upcomingAnime(skip: Int): String {
@@ -140,7 +192,11 @@ class MooncatCatalogInterceptor(
             })
             return cached.json
         }
-        return call.execute().use { storeResponse(url, it) }
+        // A popular shelf and its Top 10 view often request the same cold page together.
+        return synchronized(coldRequestLocks[Math.floorMod(url.hashCode(), coldRequestLocks.size)]) {
+            cache[url]?.takeIf { System.currentTimeMillis() - it.at < TimeUnit.MINUTES.toMillis(15) }?.json
+                ?: call.execute().use { storeResponse(url, it) }
+        }
     }
 
     private fun storeResponse(url: String, response: Response): String {
@@ -188,7 +244,7 @@ class MooncatCatalogInterceptor(
                 else -> null
             }
             if (httpProvider != null) {
-                return Addon(id = "mooncat.provider.${if (httpProvider == "HDHub") "hdhub" else "torrentsdb"}",
+                return Addon(id = if (httpProvider == "HDHub") "mooncat.provider.hdhub" else "com.torrentsdb.addon",
                     name = httpProvider, version = "1.0.0", description = "Free source discovery with no subscription. Public instance availability varies; configure or replace its URL in Addons if needed.",
                     logo = null, baseUrl = baseUrl, catalogs = emptyList(), types = listOf(ContentType.MOVIE, ContentType.SERIES),
                     idPrefixes = listOf("tt"), resources = listOf(AddonResource("stream", listOf("movie", "series"), listOf("tt"))))
@@ -244,7 +300,7 @@ class MooncatCatalogInterceptor(
                         AddonResource("meta", listOf("anime", "movie", "series"), listOf("kitsu", "mal", "anilist", "anidb"))))
             }
             if (baseUrl == "https://torrentio.strem.fun/language=hindi" || baseUrl == "https://torrentio.strem.fun/language=english") {
-                return Addon(id = "com.stremio.torrentio", name = "Torrentio", version = "0.0.15", description = "User-configured Torrentio stream provider.",
+                return Addon(id = "com.stremio.torrentio.addon", name = "Torrentio", version = "0.0.15", description = "User-configured Torrentio stream provider.",
                     logo = null, baseUrl = baseUrl, catalogs = emptyList(), types = listOf(ContentType.MOVIE, ContentType.SERIES), rawTypes = listOf("movie", "series", "anime"),
                     idPrefixes = listOf("tt", "kitsu"), resources = listOf(AddonResource("stream", listOf("movie", "series", "anime"), listOf("tt", "kitsu"))))
             }
@@ -259,10 +315,17 @@ class MooncatCatalogInterceptor(
             return Addon(id = "mooncat.discovery.${if (language == "Hindi") "hi" else "en"}", name = "MoonCat Discovery", version = "1.0.0",
                 description = "Language discovery and new releases: TMDB Addon / The Movie Database. Airing today: TVmaze. Anime: Kitsu. Upcoming movies cover next calendar year. This product uses the TMDB API but is not endorsed or certified by TMDB.",
                 logo = null, baseUrl = baseUrl, types = listOf(ContentType.MOVIE, ContentType.SERIES), catalogs = listOf(
-                    shelf(ContentType.MOVIE, "language", "$language movies"), shelf(ContentType.SERIES, "language", "$language series · TV & web shows"),
+                    *listOf("hi" to "Hindi", "en" to "English").flatMap { (code, label) ->
+                        listOf(ContentType.SERIES to "series", ContentType.MOVIE to "movies").flatMap { (type, kind) ->
+                            listOf(shelf(type, "popular-$code", "Popular $label $kind"),
+                                shelf(type, "top10-$code", "Top 10 $label $kind"))
+                        }
+                    }.toTypedArray(),
+                    shelf(ContentType.MOVIE, "language", "$language movies"), shelf(ContentType.SERIES, "language", "$language series"),
                     shelf(ContentType.SERIES, "hindi-serials", "Hindi TV serials"),
                     shelf(ContentType.MOVIE, "hindi-dubbed", "Hindi dubbed movies"),
                     shelf(ContentType.MOVIE, "ott", "Indian OTT releases"),
+                    shelf(ContentType.MOVIE, "open-films", "Open film screening room"),
                     shelf(ContentType.MOVIE, "family", "Family movies"),
                     shelf(ContentType.SERIES, "comedy", "Comedy series"),
                     shelf(ContentType.SERIES, "crime", "Crime & thrillers"),
@@ -271,7 +334,9 @@ class MooncatCatalogInterceptor(
                     shelf(ContentType.MOVIE, "new", "New movie releases · worldwide"), shelf(ContentType.SERIES, "new", "New series · worldwide"),
                     shelf(ContentType.MOVIE, "upcoming", "Upcoming movies · ${LocalDate.now().year + 1}"),
                     shelf(ContentType.SERIES, "airing", "$language · Airing today"), shelf(ContentType.SERIES, "anime-upcoming", "Anime · Upcoming")
-                ), resources = listOf(AddonResource("catalog", listOf("movie", "series"), null)))
+                ), resources = listOf(AddonResource("catalog", listOf("movie", "series"), null),
+                    AddonResource("stream", listOf("movie"), OpenFilms.titles.keys.toList()),
+                    AddonResource("meta", listOf("movie"), OpenFilms.titles.keys.toList())))
         }
     }
 }

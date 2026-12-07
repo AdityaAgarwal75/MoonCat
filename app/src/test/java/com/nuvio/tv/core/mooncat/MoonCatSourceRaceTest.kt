@@ -81,11 +81,11 @@ class MoonCatSourceRaceTest {
         val hd = source("1080p Hindi WEB-DL")
         val small = source("720p Hindi WEB-DL")
         assertEquals(hd, MoonCatSourceRace.selectMeasured(listOf(hd to 1_500_000.0, small to 6_000_000.0)))
-        assertEquals(small, MoonCatSourceRace.selectMeasured(listOf(hd to 80_000.0, small to 1_500_000.0)))
+        assertEquals(hd, MoonCatSourceRace.selectMeasured(listOf(hd to 80_000.0, small to 1_500_000.0)))
     }
 
     @Test fun `Hindi wins among viable files while English remains a fallback`() {
-        val hindi = source("720p Hindi")
+        val hindi = source("1080p Hindi")
         val english = source("1080p English")
         assertEquals(hindi, MoonCatSourceRace.selectMeasured(listOf(hindi to 1_000_000.0, english to 4_000_000.0)))
         assertEquals(english, MoonCatSourceRace.selectMeasured(listOf(hindi to 0.0, english to 4_000_000.0)))

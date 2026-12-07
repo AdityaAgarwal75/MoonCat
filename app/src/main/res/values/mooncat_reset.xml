@@ -1,0 +1,7 @@
+<resources>
+    <string name="mooncat_factory_reset">Factory reset MoonCat</string>
+    <string name="mooncat_factory_reset_detail">Erase all MoonCat profiles, watch history, sign-ins, and settings on this device. Reopen MoonCat to start with defaults.</string>
+    <string name="mooncat_reset_failed">Reset failed. Try again from device settings.</string>
+    <string name="mooncat_try_hd">Try an HD film</string>
+    <string name="mooncat_try_hd_detail">Open Sintel and select Play to check playback on this TV.</string>
+</resources>

@@ -25,13 +25,13 @@ class PlaybackPreferencesTest {
         }
     }
 
-    @Test fun `camera only title remains eligible for autoplay`() {
+    @Test fun `camera only title is ineligible for autoplay`() {
         val cam = source("Hindi CAM 480p 650 MB seeds: 80").copy(infoHash = "cam")
         val blocked = source("Hindi WEB-DL 2160p 1 GB seeds: 9000").copy(infoHash = "4k")
-        assertEquals(listOf(cam), PlaybackPreferences.order(listOf(blocked, cam), "hi", false))
+        assertTrue(PlaybackPreferences.order(listOf(blocked, cam), "hi", false).isEmpty())
     }
     @Test fun `unknown size remains eligible for autoplay`() {
-        val only = source("Hindi 720p seeds: 40").copy(infoHash = "unknown-size")
+        val only = source("Hindi 1080p seeds: 40").copy(infoHash = "unknown-size")
         assertEquals(listOf(only), PlaybackPreferences.order(listOf(only), "hi", false))
     }
     @Test fun `sub one GB release remains an autoplay candidate`() {

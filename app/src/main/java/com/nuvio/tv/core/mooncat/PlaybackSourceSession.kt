@@ -86,14 +86,14 @@ class PlaybackSourceSession(
      * Selection uses the latest snapshot so a later popular source beats an early weak one.
      */
     suspend fun selectMetadata(snapshots: StateFlow<Snapshot>, language: String, preserveOrder: Boolean = false): Stream? {
-        val first = snapshots.first { it.candidates.isNotEmpty() || it.complete }
+        val first = snapshots.first { it.complete || it.candidates.any(MoonCatSourcePolicy::eligibleForAutoPlay) }
         if (first.candidates.isEmpty()) return null
         if (!first.complete) {
             withTimeoutOrNull(languageGraceMs) { snapshots.first { it.complete } }
         }
         return withContext(Dispatchers.Default) {
             val candidates = snapshots.value.candidates
-            (if (preserveOrder) candidates else MoonCatSourcePolicy.instantOrder(candidates, language)).firstOrNull()
+            (if (preserveOrder) candidates.filter(MoonCatSourcePolicy::eligibleForAutoPlay) else MoonCatSourcePolicy.instantOrder(candidates, language)).firstOrNull()
         }
     }
 

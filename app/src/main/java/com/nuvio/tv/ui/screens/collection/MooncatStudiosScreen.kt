@@ -78,6 +78,7 @@ fun MooncatStudiosScreen(onOpen: (MooncatTitle) -> Unit) {
         loading = true
         val loaded = withContext(Dispatchers.IO) {
             val gson = Gson()
+            val imdbId = Regex("tt[0-9]+")
             val type = object : TypeToken<List<MooncatTitle>>() {}.type
             mooncatStudios.associate { studio ->
                 studio.id to runCatching {
@@ -86,7 +87,7 @@ fun MooncatStudiosScreen(onOpen: (MooncatTitle) -> Unit) {
                         .getOrElse { java.util.zip.GZIPInputStream(context.assets.open("studios/${studio.id}.json.gz")) }
                     input.bufferedReader().use { reader ->
                         gson.fromJson<List<MooncatTitle>>(reader, type)
-                            .filter { it.imdb.matches(Regex("tt[0-9]+")) }.distinctBy { it.imdb }
+                            .filter { it.imdb.matches(imdbId) }.distinctBy { it.imdb }
                     }
                 }
             }
@@ -96,7 +97,7 @@ fun MooncatStudiosScreen(onOpen: (MooncatTitle) -> Unit) {
         loading = false
     }
     LaunchedEffect(loading, selectedId, filter) {
-        if (!loading) {
+        if (!loading || selectedId == null) {
             withFrameNanos { }
             runCatching { initialFocus.requestFocus() }
         }
@@ -107,16 +108,29 @@ fun MooncatStudiosScreen(onOpen: (MooncatTitle) -> Unit) {
         catalogues[selectedId].orEmpty().filter { filter == "all" || it.type == filter }
     }
     val spacing = NuvioTheme.spacing
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.padding(horizontal = 32.dp, vertical = spacing.lg)) {
-            Text(selected?.name ?: stringResource(R.string.mooncat_studios_title), style = MaterialTheme.typography.headlineLarge)
-            Text(
-                if (selected == null) stringResource(R.string.mooncat_studios_subtitle)
-                else stringResource(R.string.mooncat_studios_title_count, catalogue.size),
-                color = NuvioTheme.extendedColors.textSecondary, modifier = Modifier.padding(top = spacing.sm)
-            )
+    Column(Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(NuvioTheme.colors.BackgroundElevated)
+                .padding(horizontal = 32.dp, vertical = spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.lg)
+        ) {
+            if (selected != null) {
+                Image(painterResource(selected.logo), null, Modifier.size(92.dp, 52.dp),
+                    contentScale = ContentScale.Fit)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Text(selected?.name ?: stringResource(R.string.mooncat_studios_title),
+                    style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    if (selected == null) stringResource(R.string.mooncat_studios_subtitle)
+                    else stringResource(R.string.mooncat_studios_title_count, catalogue.size),
+                    color = NuvioTheme.extendedColors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
-        if (loading) {
+        if (loading && selected != null) {
             Text(stringResource(R.string.mooncat_studios_loading), Modifier.padding(32.dp))
         } else if (selectedId in failed || failed.size == mooncatStudios.size) {
             Text(stringResource(R.string.mooncat_studios_error), Modifier.padding(32.dp))
@@ -130,9 +144,9 @@ fun MooncatStudiosScreen(onOpen: (MooncatTitle) -> Unit) {
                         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
                         items(mooncatStudios, key = { it.id }) { studio ->
                             Card(onClick = { selectedId = studio.id },
-                                modifier = Modifier.size(168.dp, 110.dp).semantics { contentDescription = studio.name }.then(if (studio == mooncatStudios.first()) Modifier.focusRequester(initialFocus) else Modifier),
+                                modifier = Modifier.size(176.dp, 100.dp).semantics { contentDescription = studio.name }.then(if (studio == mooncatStudios.first()) Modifier.focusRequester(initialFocus) else Modifier),
                                 colors = CardDefaults.colors(containerColor = NuvioTheme.extendedColors.backgroundCard,
-                                    focusedContainerColor = MaterialTheme.colorScheme.primary),
+                                    focusedContainerColor = NuvioTheme.colors.BackgroundElevated),
                                 border = CardDefaults.border(focusedBorder = Border(
                                     border = NuvioTheme.focusRing.border(spacing.xxs), shape = RoundedCornerShape(12.dp))),
                                 scale = CardDefaults.scale(focusedScale = 1.05f)) {
@@ -146,7 +160,7 @@ fun MooncatStudiosScreen(onOpen: (MooncatTitle) -> Unit) {
                         }
                     }
                 }
-                items(mooncatStudios, key = { it.id }) { studio ->
+                items(mooncatStudios.filter { catalogues[it.id].orEmpty().isNotEmpty() }, key = { it.id }) { studio ->
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {

@@ -13,7 +13,7 @@ object MoonCatSourcePolicy {
     fun visibleSource(stream: Stream): Boolean =
         !is4k(stream) && withinUserSizeLimit(stream)
 
-    private val cameraRelease = Regex("""(?i)(\b(?:cam|hdcam|hqcam|hdts|hdtc|telesync|telecine|predvd|pre-dvd|dvdscr|workprint|screener|tsrip|tcrip)\b|(?:hd|hq)[ ._-]*(?:cam|ts|tc))""")
+    private val cameraRelease = Regex("""(?i)(\b(?:cam|camrip|hdcamrip|webcam|pdvdrip|ts|tc|hdcam|hqcam|hdts|hdtc|telesync|telecine|predvd|pre-dvd|dvdscr|workprint|screener|tsrip|tcrip)\b|(?:hd|hq)[ ._-]*(?:cam|ts|tc))""")
     private val sub4kResolution = Regex("""(?i)(\b(?:1440|1080|720|576|540|480|360|240)p\b|\b(?:2560x1440|1920x1080|1280x720)\b)""")
     private val fourK = Regex("""(?i)(\b2160p\b|\b(?:3840|4096)\s*[x×]\s*2160\b|\b4[ ._-]?k\b)""")
     private val above4k = Regex("""(?i)(\b(?:4320|2880)p\b|\b7680\s*[x×]\s*4320\b|\b8[ ._-]?k\b)""")
@@ -67,10 +67,13 @@ object MoonCatSourcePolicy {
                 .thenBy { releaseTier(it) }.thenByDescending { advertisedSeeders(it) }
         )
 
+    fun eligibleForAutoPlay(stream: Stream): Boolean = qualityTier(stream) == 0 &&
+        !cameraRelease.containsMatchIn(text(stream)) && withinUserSizeLimit(stream) && availabilityTier(stream) != 2
+
     fun reusableRelease(name: String, filename: String?, size: Long?, preferredLanguage: String, maxFileBytes: Long): Boolean {
         val cached = Stream(name = name, title = filename, description = null, url = null, ytId = null,
             infoHash = null, fileIdx = null, externalUrl = null, behaviorHints = null, addonName = "Cached", addonLogo = null)
-        return suitable(cached, maxFileBytes) && (size == null || size in 1..minOf(maxFileBytes, USER_MAX_FILE_BYTES)) &&
+        return eligibleForAutoPlay(cached) && suitable(cached, maxFileBytes) && (size == null || size in 1..minOf(maxFileBytes, USER_MAX_FILE_BYTES)) &&
             advertisesAudio(cached, normalizeLanguage(preferredLanguage) ?: "hi")
     }
 
@@ -145,7 +148,7 @@ object MoonCatSourcePolicy {
 
     /** Language is a preference, never a requirement: retain the original-language fallback. */
     fun playbackCandidates(streams: List<Stream>, language: String = "hi", allow4k: Boolean = false): List<Stream> =
-        rank(streams, language, allow4k).filter { !it.isExternal() }
+        rank(streams, language, allow4k).filter { !it.isExternal() && eligibleForAutoPlay(it) }
 
     /** Keep both free HTTP hosts and torrent swarms in the bounded race, plus language fallbacks. */
     fun probePool(streams: List<Stream>, slot: Int, language: String): List<Stream> {
@@ -197,21 +200,21 @@ object MoonCatSourcePolicy {
     private data class Ranked(
         val stream: Stream, val language: Int, val availability: Int,
         val torrentSeeders: Int, val quality: Int, val seeders: Int,
-        val camera: Int, val release: Int, val size: Long
+        val release: Int, val size: Long
     )
 
     fun instantOrder(streams: List<Stream>, language: String): List<Stream> =
-        rank(streams, language).filter { !it.isExternal() }
+        rank(streams, language).filter { !it.isExternal() && eligibleForAutoPlay(it) }
 
     fun readinessOrder(streams: List<Stream>, language: String): List<Stream> =
-        rank(streams, language)
+        rank(streams.filter(::eligibleForAutoPlay), language)
 
     @Suppress("UNUSED_PARAMETER")
     fun rank(streams: List<Stream>, preferredLanguage: String? = null, allow4k: Boolean = false): List<Stream> =
         ordered(streams, preferredLanguage?.let(::preferredLanguageOrder), demoteEmptySwarms = false)
 
     internal fun rankForPlayback(streams: List<Stream>, languages: List<String>): List<Stream> =
-        ordered(streams.filterNot { it.isExternal() }, languages, demoteEmptySwarms = true)
+        ordered(streams.filter { !it.isExternal() && eligibleForAutoPlay(it) }, languages, demoteEmptySwarms = true)
 
     private fun ordered(
         streams: List<Stream>,
@@ -220,7 +223,7 @@ object MoonCatSourcePolicy {
     ): List<Stream> =
         streams.mapNotNull { stream ->
             val label = text(stream)
-            if (is4k(stream, label)) return@mapNotNull null
+            if (is4k(stream, label) || cameraRelease.containsMatchIn(label)) return@mapNotNull null
             val bytes = sizeBytes(stream) { label }
             if (bytes != null && bytes > USER_MAX_FILE_BYTES) return@mapNotNull null
             val seeds = seederCount(label)
@@ -232,14 +235,12 @@ object MoonCatSourcePolicy {
                 torrentSeeders = if (torrent) seeds ?: 0 else 0,
                 quality = qualityTier(stream, label),
                 seeders = seeds ?: 0,
-                camera = if (cameraRelease.containsMatchIn(label)) 1 else 0,
                 release = releaseTier(label),
                 size = bytes ?: Long.MAX_VALUE
             )
         }.sortedWith(compareBy<Ranked> { demoteEmptySwarms && it.availability == 2 }
-            .thenBy { it.language }.thenBy { it.availability }.thenBy { it.camera }
-            .thenBy { if (it.quality in 0..1) 0 else it.quality }
-            .thenByDescending { it.torrentSeeders }.thenBy { it.quality }
+            .thenBy { it.quality }.thenBy { it.language }.thenBy { it.availability }
+            .thenByDescending { it.torrentSeeders }
             .thenByDescending { it.seeders }.thenBy { it.release }.thenBy { it.size })
             .map { it.stream }
 }

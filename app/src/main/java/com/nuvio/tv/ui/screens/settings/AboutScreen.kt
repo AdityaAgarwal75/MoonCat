@@ -165,6 +165,33 @@ fun AboutSettingsContent(
                                 }
                             )
 
+                            SettingsActionRow(
+                                title = stringResource(R.string.mooncat_try_hd),
+                                subtitle = stringResource(R.string.mooncat_try_hd_detail),
+                                onClick = {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("nuvio://movie/tt1727587"))
+                                        .setPackage(context.packageName))
+                                }
+                            )
+
+                            SettingsActionRow(
+                                title = stringResource(R.string.mooncat_factory_reset),
+                                subtitle = stringResource(R.string.mooncat_factory_reset_detail),
+                                onClick = {
+                                    val dialog = android.app.AlertDialog.Builder(context)
+                                        .setTitle(R.string.mooncat_factory_reset)
+                                        .setMessage(R.string.mooncat_factory_reset_detail)
+                                        .setNegativeButton(android.R.string.cancel, null)
+                                        .setPositiveButton(R.string.mooncat_factory_reset) { _, _ ->
+                                            val manager = context.getSystemService(android.app.ActivityManager::class.java)
+                                            if (manager?.clearApplicationUserData() != true) {
+                                                android.widget.Toast.makeText(context, R.string.mooncat_reset_failed, android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }.show()
+                                    dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocus()
+                                }
+                            )
+
                             if (AppFeaturePolicy.supportNuvioEnabled) {
                                 SettingsActionRow(
                                     title = stringResource(R.string.support_nuvio_name),

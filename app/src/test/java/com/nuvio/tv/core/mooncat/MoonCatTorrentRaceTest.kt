@@ -50,7 +50,7 @@ class MoonCatTorrentRaceTest {
 
     @Test fun `failed Hindi falls back to a verified English torrent`() = runTest {
         val hindi = source("1080p Hindi").copy(infoHash = "hi")
-        val english = source("720p English").copy(infoHash = "en")
+        val english = source("1080p English").copy(infoHash = "en")
         assertEquals(english, MoonCatTorrentRace.choose(listOf(hindi, english)) { it == english })
     }
     @Test fun `preferred HD starts immediately without a quality grace delay`() = runTest {

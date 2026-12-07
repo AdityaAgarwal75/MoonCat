@@ -15,7 +15,7 @@ import org.junit.Test
 class PlaybackSourceSessionTest {
     @Test fun `deadline fallback ranks torrents instead of trusting discovery arrival order`() = runTest {
         val dead = source("1080p Hindi seeds: 0").copy(infoHash = "dead")
-        val healthy = source("720p Hindi seeds: 100").copy(infoHash = "healthy")
+        val healthy = source("1080p Hindi seeds: 100").copy(infoHash = "healthy")
         val result = PlaybackSourceSession().discoverAndSelect(
             discovery = kotlinx.coroutines.flow.flow {
                 emit(listOf(dead, healthy))
@@ -53,7 +53,7 @@ class PlaybackSourceSessionTest {
     }
 
     @Test fun `nearby torrent providers share the first native preload`() = runTest {
-        val slow = source("720p Hindi").copy(infoHash = "slow")
+        val slow = source("1080p Hindi").copy(infoHash = "slow")
         val hd = source("1080p Hindi").copy(infoHash = "hd", addonName = "Comet")
         val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(slow)))
         val choice = async { PlaybackSourceSession().select(states, "hi", { null }, { batch ->
@@ -134,15 +134,15 @@ class PlaybackSourceSessionTest {
 
     @Test fun `torrent fallback chooses availability hint over a dead high quality release`() = runTest {
         val dead = source("1080p Hindi seeds: 0").copy(infoHash = "dead")
-        val healthy = source("720p Hindi seeds: 100").copy(infoHash = "healthy")
+        val healthy = source("1080p Hindi seeds: 100").copy(infoHash = "healthy")
         assertEquals(healthy, PlaybackSourceSession().select(
             MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(dead, healthy), true)), "hi", { null }, { null }))
     }
 
     @Test fun `discovery shortlist retains fallback beyond thirty two preferred results`() {
-        val preferred = (1..40).map { source("720p Hindi $it").copy(infoHash = "hash$it") }
+        val preferred = (1..40).map { source("1080p Hindi $it").copy(infoHash = "hash$it") }
         val english = source("1080p English").copy(infoHash = "english")
-        val hd = source("1080p Hindi").copy(infoHash = "hd")
+        val hd = source("1080p Hindi seeds: 100").copy(infoHash = "hd")
         val batch = PlaybackSourceSession().probeBatch(preferred + english + hd, "hi", limit = 32)
         assertEquals(32, batch.size)
         assertTrue(english in batch)
@@ -151,7 +151,7 @@ class PlaybackSourceSessionTest {
 
     @Test fun `metadata autoplay collects a slower provider within the short window`() = runTest {
         val english = source("1080p English", "https://cdn.example/en")
-        val hindi = source("720p Hindi", "https://cdn.example/hi")
+        val hindi = source("1080p Hindi", "https://cdn.example/hi")
         val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(english)))
         val choice = async { PlaybackSourceSession().selectMetadata(states, "hi") }
         runCurrent()

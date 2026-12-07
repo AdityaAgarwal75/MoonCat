@@ -1050,7 +1050,6 @@ open class MainActivity : ComponentActivity() {
                             add(Screen.Search.route)
                             add(Screen.News.route)
                             add(Screen.Studios.route)
-                            add(Screen.MovieNight.route)
                             add(Screen.Library.route)
                             add(Screen.Settings.route)
                             if (discoverLocation == DiscoverLocation.IN_SIDEBAR) {
@@ -1090,7 +1089,6 @@ open class MainActivity : ComponentActivity() {
                                 )
                             }
                             add(DrawerItem(route = Screen.News.route, label = "News", icon = androidx.compose.material.icons.Icons.Default.Tv))
-                            add(DrawerItem(route = Screen.MovieNight.route, label = "Movie Night", icon = Icons.Default.Movie))
                             add(DrawerItem(route = Screen.Studios.route, label = "Studios", icon = Icons.Default.Movie))
                             add(
                                 DrawerItem(

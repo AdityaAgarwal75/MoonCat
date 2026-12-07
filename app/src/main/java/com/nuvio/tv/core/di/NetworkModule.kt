@@ -141,12 +141,13 @@ object NetworkModule {
     @Singleton
     @Named("addonPermissive")
     fun provideAddonPermissiveOkHttpClient(
+        tmdb: dagger.Lazy<com.nuvio.tv.core.tmdb.TmdbService>,
         @ApplicationContext context: Context,
         okHttpClient: OkHttpClient
     ): OkHttpClient {
         return okHttpClient.newBuilder()
             .cache(Cache(File(context.cacheDir, "addon_http_cache_verified"), 50L * 1024 * 1024))
-            .addInterceptor(com.nuvio.tv.core.catalog.MooncatCatalogInterceptor())
+            .addInterceptor(com.nuvio.tv.core.catalog.MooncatCatalogInterceptor(tmdbApiKey = { tmdb.get().apiKey() }))
             .build()
     }
 

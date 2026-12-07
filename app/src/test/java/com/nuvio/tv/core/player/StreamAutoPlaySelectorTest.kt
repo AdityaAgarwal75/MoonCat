@@ -26,13 +26,13 @@ class StreamAutoPlaySelectorTest {
 
     @Test fun `metadata with blank URL cannot win autoplay`() {
         val broken = stream("Torrentio", name = "Hindi 1080p", url = " ")
-        val playable = stream("Torrentio", name = "English 720p", url = "https://example.com/play.mkv")
+        val playable = stream("Torrentio", name = "English 1080p", url = "https://example.com/play.mkv")
         assertEquals(playable, selectV3(listOf(broken, playable)))
     }
 
     @Test fun `metadata with a malformed torrent route cannot win autoplay`() {
         val broken = stream("Torrentio", name = "Hindi 1080p", url = "torrent://missing-hash")
-        val playable = stream("Torrentio", name = "English 720p", url = "https://example.com/play.mkv")
+        val playable = stream("Torrentio", name = "English 1080p", url = "https://example.com/play.mkv")
         assertEquals(playable, selectV3(listOf(broken, playable)))
     }
 
@@ -45,15 +45,15 @@ class StreamAutoPlaySelectorTest {
 
     @Test fun `zero seeder binge group does not start before a viable stream`() {
         val dead = stream("Torrentio", name = "Hindi 1080p seeds: 0", infoHash = "dead", bingeGroup = "saved")
-        val healthy = stream("Torrentio", name = "Hindi 720p seeds: 200", infoHash = "healthy")
+        val healthy = stream("Torrentio", name = "Hindi 1080p seeds: 200", infoHash = "healthy")
         assertEquals(healthy, selectV3(listOf(dead, healthy), bingeGroup = "saved"))
-        assertEquals(dead, selectV3(listOf(dead), bingeGroup = "saved"))
+        assertEquals(null, selectV3(listOf(dead), bingeGroup = "saved"))
     }
 
     @Test fun `saved episode filename skips a broken copy and chooses a playable mirror`() {
         val filename = "Show.S05E02.mkv"
         val invalid = stream("Torrentio", name = "Hindi 1080p", url = " ", filename = filename)
-        val valid = stream("Torrentio", name = "English 720p", url = "https://example.com/s05e02.mkv", filename = filename)
+        val valid = stream("Torrentio", name = "English 1080p", url = "https://example.com/s05e02.mkv", filename = filename)
         assertEquals(valid, StreamAutoPlaySelector.selectEpisodeFilenameMatch(
             listOf(invalid, valid), filename, "en", anime = false
         ))

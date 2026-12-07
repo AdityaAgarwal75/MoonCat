@@ -11,13 +11,21 @@ internal fun source(name: String, url: String? = null) = Stream(
 )
 
 class MoonCatSourcePolicyTest {
+    @Test fun `fast camera and fast 720p never beat clean full HD for autoplay`() {
+        val clean = source("1080p WEB-DL 👤 2")
+        val alternatives = listOf("1080p CAMRip", "1080p HDTS", "720p WEB-DL", "2160p BluRay")
+            .map { source("$it 👤 5000") }
+        assertEquals(listOf(clean), MoonCatSourcePolicy.instantOrder(alternatives + clean, "en"))
+        assertTrue(MoonCatSourcePolicy.readinessOrder(alternatives, "en").isEmpty())
+    }
+
     @Test fun `seeder counts and file sizes cannot promote resolution`() {
         val hd = source("Hindi 1080p 900 MB seeds: 50").copy(infoHash = "hd")
         val sd = source("Hindi 480p 1080 MB seeds: 1080").copy(infoHash = "sd", qualityValue = 480)
         val unknown = source("Hindi 720 MB seeds: 1080").copy(infoHash = "unknown")
         assertEquals(2, MoonCatSourcePolicy.qualityTier(sd))
         assertEquals(3, MoonCatSourcePolicy.qualityTier(unknown))
-        assertEquals(listOf(hd, sd, unknown), MoonCatSourcePolicy.instantOrder(listOf(sd, unknown, hd), "hi"))
+        assertEquals(listOf(hd), MoonCatSourcePolicy.instantOrder(listOf(sd, unknown, hd), "hi"))
     }
 
     @Test fun `dimension labels retain HD resolution without a p suffix`() {
@@ -53,7 +61,7 @@ class MoonCatSourcePolicyTest {
         val valid = source("Hindi 1080p 1.2 GB 👤 5")
         val unsafe = listOf(source("Hindi 2160p 3 GB 👤 9999"), source("Hindi 1080p 8 GB 👤 9999"),
             source("Hindi 1080p CAM 2 GB 👤 9999"), source("English 1080p 2 GB 👤 9999"))
-        assertEquals(listOf(valid, unsafe[2], unsafe.last()), MoonCatSourcePolicy.instantOrder(unsafe + valid, "hi"))
+        assertEquals(listOf(valid, unsafe.last()), MoonCatSourcePolicy.instantOrder(unsafe + valid, "hi"))
     }
     @Test fun `other known sizes remain fallbacks before unknown sizes`() {
         val unknown = source("Hindi 1080p 3.9 GB 👤 500").copy(infoHash = "unknown")
@@ -90,11 +98,11 @@ class MoonCatSourcePolicyTest {
         assertTrue(MoonCatSourcePolicy.suitable(source("Serial Episode 2160 Hindi 480p 2160 MB")))
         assertFalse(MoonCatSourcePolicy.suitable(source("Film 3840x2160 Hindi")))
     }
-    @Test fun `older serial SD sources remain selectable behind HD`() {
+    @Test fun `older serial SD sources remain manual choices`() {
         val hd = source("720p Hindi")
         val sd = source("480p Hindi 250 MB")
         assertTrue(MoonCatSourcePolicy.suitable(sd))
-        assertEquals(listOf(hd, sd), MoonCatSourcePolicy.playbackCandidates(listOf(sd, hd)))
+        assertTrue(MoonCatSourcePolicy.playbackCandidates(listOf(sd, hd)).isEmpty())
     }
     @Test fun `external provider pages remain manual choices and never autoplay`() {
         val link = source("Official provider").copy(infoHash = null, externalUrl = "https://provider.example/show")
@@ -128,7 +136,7 @@ class MoonCatSourcePolicyTest {
         val hi = source("720p Hindi")
         val en = source("1080p English")
         val unknown = source("1080p")
-        assertEquals(listOf(hi, en, unknown, source("1080p French")), MoonCatSourcePolicy.playbackCandidates(
+        assertEquals(listOf(en, unknown, source("1080p French")), MoonCatSourcePolicy.playbackCandidates(
             listOf(en, unknown, source("1080p French"), hi)))
     }
 
@@ -213,8 +221,8 @@ class MoonCatSourcePolicyTest {
         val low = source("1080p Hindi 👤 2"); val high = source("1080p Hindi 👤 240")
         assertEquals(high, MoonCatSourcePolicy.rank(listOf(low, high)).first())
     }
-    @Test fun `cached camera files are allowed when language and size match`() {
-        assertTrue(MoonCatSourcePolicy.reusableRelease("1080p", "Movie.HDCAM.Hindi.mkv", 5_000_000_000L, "hi", 7_000_000_000L))
+    @Test fun `cached camera files are rejected even when language and size match`() {
+        assertFalse(MoonCatSourcePolicy.reusableRelease("1080p", "Movie.HDCAM.Hindi.mkv", 5_000_000_000L, "hi", 7_000_000_000L))
         assertFalse(MoonCatSourcePolicy.reusableRelease("1080p", "Movie.Japanese.WEB-DL.mkv", null, "hi", 7_000_000_000L))
         assertTrue(MoonCatSourcePolicy.reusableRelease("1080p", "Movie.HIN.ENG.WEB-DL.mkv", 2_000_000_000L, "hi", 7_000_000_000L))
     }
@@ -233,23 +241,22 @@ class MoonCatSourcePolicyTest {
         assertFalse(MoonCatSourcePolicy.suitable(source("English 4K REMUX", "https://example.com/remux"), allow4k = true))
     }
 
-    @Test fun `viable torrent outranks a dead higher resolution torrent for every selection path`() {
+    @Test fun `autoplay skips a dead full HD swarm and a lower resolution source`() {
         val dead = source("Hindi 1080p seeds: 0").copy(infoHash = "dead")
         val live = source("Hindi 720p seeds: 250").copy(infoHash = "live")
-        assertEquals(live, MoonCatSourcePolicy.instantOrder(listOf(dead, live), "hi").first())
-        assertEquals(live, MoonCatSourcePolicy.rank(listOf(dead, live), "hi").first())
+        assertTrue(MoonCatSourcePolicy.instantOrder(listOf(dead, live), "hi").isEmpty())
     }
 
     @Test fun `unknown availability is preferable to an explicitly dead swarm`() {
         val dead = source("Hindi 1080p seeds: 0").copy(infoHash = "dead")
-        val unknown = source("Hindi 720p").copy(infoHash = "unknown")
+        val unknown = source("Hindi 1080p").copy(infoHash = "unknown")
         assertEquals(unknown, MoonCatSourcePolicy.instantOrder(listOf(dead, unknown), "hi").first())
     }
 
-    @Test fun `larger viable swarm outranks higher resolution in same audio tier`() {
+    @Test fun `full HD beats a larger lower resolution swarm`() {
         val weak = source("Hindi 1080p seeds: 2").copy(infoHash = "weak")
         val live = source("Hindi 720p seeds: 500").copy(infoHash = "live")
-        assertEquals(live, MoonCatSourcePolicy.instantOrder(listOf(weak, live), "hi").first())
+        assertEquals(weak, MoonCatSourcePolicy.instantOrder(listOf(weak, live), "hi").first())
     }
 
 }
