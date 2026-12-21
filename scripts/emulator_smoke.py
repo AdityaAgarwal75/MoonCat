@@ -32,8 +32,7 @@ launch = adb('shell', 'am', 'start', '-W', '-n', f'{package}/{launcher}')
 assert b'Error:' not in launch, launch.decode(errors='replace')
 # Cold starts must show actual catalog content even if remote providers are down.
 deadline = time.monotonic() + 45
-markers = ('hindi tv serials', 'open film screening room', 'popular hindi', 'top 10 hindi',
-           'popular english', 'top 10 english', 'sintel', 'anupama', 'tears of steel')
+markers = ('sintel', 'anupama', 'tears of steel')
 while time.monotonic() < deadline:
     adb('shell', 'uiautomator', 'dump', '/sdcard/cold-home.xml', check=False)
     hierarchy = adb('shell', 'cat', '/sdcard/cold-home.xml', check=False)

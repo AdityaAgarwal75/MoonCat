@@ -315,6 +315,8 @@ class MooncatCatalogInterceptor(
             return Addon(id = "mooncat.discovery.${if (language == "Hindi") "hi" else "en"}", name = "MoonCat Discovery", version = "1.0.0",
                 description = "Language discovery and new releases: TMDB Addon / The Movie Database. Airing today: TVmaze. Anime: Kitsu. Upcoming movies cover next calendar year. This product uses the TMDB API but is not endorsed or certified by TMDB.",
                 logo = null, baseUrl = baseUrl, types = listOf(ContentType.MOVIE, ContentType.SERIES), catalogs = listOf(
+                    shelf(ContentType.SERIES, "hindi-serials", "Hindi TV serials"),
+                    shelf(ContentType.MOVIE, "open-films", "Open film screening room"),
                     *listOf("hi" to "Hindi", "en" to "English").flatMap { (code, label) ->
                         listOf(ContentType.SERIES to "series", ContentType.MOVIE to "movies").flatMap { (type, kind) ->
                             listOf(shelf(type, "popular-$code", "Popular $label $kind"),
@@ -322,10 +324,8 @@ class MooncatCatalogInterceptor(
                         }
                     }.toTypedArray(),
                     shelf(ContentType.MOVIE, "language", "$language movies"), shelf(ContentType.SERIES, "language", "$language series"),
-                    shelf(ContentType.SERIES, "hindi-serials", "Hindi TV serials"),
                     shelf(ContentType.MOVIE, "hindi-dubbed", "Hindi dubbed movies"),
                     shelf(ContentType.MOVIE, "ott", "Indian OTT releases"),
-                    shelf(ContentType.MOVIE, "open-films", "Open film screening room"),
                     shelf(ContentType.MOVIE, "family", "Family movies"),
                     shelf(ContentType.SERIES, "comedy", "Comedy series"),
                     shelf(ContentType.SERIES, "crime", "Crime & thrillers"),

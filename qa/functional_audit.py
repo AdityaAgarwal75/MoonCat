@@ -41,6 +41,14 @@ def capture(name):
  raw,ns,_=dump();time.sleep(.2)
  (ROOT/(name+".xml")).write_text(raw)
  (ROOT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+ if name in {"fixture-details", "player-pause-resume", "audio-tracks-dialog", "subtitles-dialog"}:
+  import base64, io
+  from PIL import Image
+  preview=Image.open(ROOT/(name+".png")).convert("RGB")
+  preview.thumbnail((640,360))
+  buffer=io.BytesIO()
+  preview.save(buffer,format="JPEG",quality=72)
+  print("TV_PREVIEW",name,base64.b64encode(buffer.getvalue()).decode("ascii"))
  info={"name":name,"pid":adb("shell","pidof",PKG,check=False).decode().strip(),"focused":[describe(n) for n in ns if n.attrib.get("focused")=="true"],"labels":[n.attrib.get("text") or n.attrib.get("content-desc") for n in ns if n.attrib.get("text") or n.attrib.get("content-desc")],"controls":[describe(n) for n in ns if n.attrib.get("clickable")=="true" or n.attrib.get("scrollable")=="true"]}
  (ROOT/(name+".json")).write_text(json.dumps(info,indent=2));log({"capture":name,"pid":info["pid"]});return info
 def key(k):
