@@ -33,10 +33,15 @@ jobs:
           apk=MoonCat-v3.0.0-alpha.16-FireTV.apk
           gh release download v3.0.0-alpha.15 -R "$GITHUB_REPOSITORY" -p '*-FireTV.apk' -O old.apk
           echo "7ba38c89e76e9b66f9b2ed749e83c45271699be0ace8dc73e86423241e177bff  old.apk" | sha256sum -c -
-          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1)
+          sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+          "$sdkmanager" 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
           [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
           for file in old.apk "$apk"; do
-            "$tools/apksigner" verify --print-certs "$file" | grep -F "Signer #1 certificate SHA-256 digest: $CERT"
+            echo "Checking $file"
+            "$tools/apksigner" verify --print-certs "$file" > "$file.certs"
+            grep -i 'SHA-256 digest' "$file.certs"
+            grep -F "Signer #1 certificate SHA-256 digest: $CERT" "$file.certs"
           done
           "$tools/aapt" dump badging "$apk" > badging.txt
           grep -F "name='dev.mooncat.tv.v2' versionCode='30016' versionName='3.0.0-alpha.16'" badging.txt
