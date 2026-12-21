@@ -18,8 +18,7 @@ object PlaybackPreferences {
 
     fun audioLanguages(originalLanguage: String?, anime: Boolean): List<String> {
         val original = AudioLanguagePolicy.normalize(originalLanguage)
-        return (if (anime) listOfNotNull("hi", "en", original)
-            else listOfNotNull("hi", original)).distinct()
+        return listOfNotNull("hi", "en", original).distinct()
     }
 
     fun languageTier(stream: Stream, originalLanguage: String?, anime: Boolean): Int =

@@ -1065,17 +1065,18 @@ fun ModernHomeContent(
                 }
             }
             val contentFocusRequester = LocalContentFocusRequester.current
+            val compactArtwork = remember { android.os.Build.MODEL == "AFTSSS" }
             val heroMediaWidthPx = remember(screenWidth, localDensity, fullScreenBackdrop) {
                 with(localDensity) {
                     if (fullScreenBackdrop) screenWidth.roundToPx()
                     else (screenWidth * MODERN_HERO_MEDIA_WIDTH_FRACTION).roundToPx()
-                }.coerceAtLeast(1)
+                }.coerceIn(1, if (compactArtwork) 1280 else Int.MAX_VALUE)
             }
             val heroMediaHeightPx = remember(heroBackdropHeight, screenHeight, localDensity, fullScreenBackdrop) {
                 with(localDensity) {
                     if (fullScreenBackdrop) screenHeight.roundToPx()
                     else heroBackdropHeight.roundToPx()
-                }.coerceAtLeast(1)
+                }.coerceIn(1, if (compactArtwork) 720 else Int.MAX_VALUE)
             }
 
             val heroMediaModifier = remember(heroBackdropHeight, screenHeight, fullScreenBackdrop) {

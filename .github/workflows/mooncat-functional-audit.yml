@@ -1,9 +1,6 @@
 name: MoonCat accelerated control and playback audit
 on:
-  push:
-    branches: [fix/source-handoff-alpha6]
-    paths: ['.github/workflows/mooncat-functional-audit.yml', 'qa/**']
-  workflow_dispatch:
+  workflow_call:
 permissions:
   actions: read
   contents: read
@@ -13,22 +10,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Wait for the verified Alpha 7 preview artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in $(seq 1 25); do
-            STATE="$(gh api repos/AdityaAgarwal75/MoonCat/actions/runs/46416410614 --jq '.status + ":" + (.conclusion // "")')"
-            if [ "$STATE" = completed:success ]; then break; fi
-            if [[ "$STATE" = completed:* ]]; then exit 1; fi
-            sleep 30
-          done
-          test "$STATE" = completed:success
       - uses: actions/download-artifact@v4
         with:
-          name: MoonCat-alpha7-visual-preview
-          run-id: 46416410614
-          github-token: ${{ github.token }}
+          name: MoonCat-TV-preview
           path: preview
       - name: Prepare controlled providers and automation
         run: |
@@ -59,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MoonCat-alpha7-controls-and-screens
+          name: MoonCat-controls-and-screens
           path: |
             qa-results/
             qa-provider.log

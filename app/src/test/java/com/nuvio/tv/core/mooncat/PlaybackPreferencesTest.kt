@@ -40,12 +40,12 @@ class PlaybackPreferencesTest {
         assertEquals(listOf(small), PlaybackPreferences.order(listOf(large, small), "en", false))
     }
 
-    @Test fun `Hindi movies fall back to original audio before another dub`() {
+    @Test fun `movies prefer Hindi then English then original audio`() {
         val english = source("English 1080p 2 GB").copy(infoHash = "en")
         val original = source("Korean 1080p 2 GB").copy(infoHash = "ko")
         val hindi = source("Hindi 1080p 2 GB").copy(infoHash = "hi")
-        assertEquals(listOf(hindi, original, english), PlaybackPreferences.order(listOf(english, original, hindi), "ko", false))
-        assertEquals(original, PlaybackPreferences.order(listOf(english, original), "ko", false).first())
+        assertEquals(listOf(hindi, english, original), PlaybackPreferences.order(listOf(english, original, hindi), "ko", false))
+        assertEquals(english, PlaybackPreferences.order(listOf(english, original), "ko", false).first())
         assertEquals(listOf(english), PlaybackPreferences.order(listOf(english), "ko", false))
     }
 
@@ -62,7 +62,7 @@ class PlaybackPreferencesTest {
         assertEquals(large, PlaybackPreferences.order(listOf(small, large), "en", false).first())
     }
     @Test fun `container audio preference follows the same dub policy as source selection`() {
-        assertEquals(listOf("hi", "ko"), PlaybackPreferences.audioLanguages("ko", false))
+        assertEquals(listOf("hi", "en", "ko"), PlaybackPreferences.audioLanguages("ko", false))
         assertEquals(listOf("hi", "en", "ja"), PlaybackPreferences.audioLanguages("ja", true))
     }
 

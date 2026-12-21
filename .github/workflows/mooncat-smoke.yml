@@ -2,10 +2,11 @@ name: MoonCat optimized-release emulator smoke
 on:
   push:
     branches: [candidate/fire-tv-alpha16, fix/source-handoff-alpha6, candidate/fire-tv-alpha12, feature/fire-tv-movie-night, fix/fire-tv-autoplay-v1.0.7]
-    paths: ['app/**', 'scripts/**', '.github/workflows/mooncat-smoke.yml']
+    paths: ['qa/**', '.github/workflows/mooncat-functional-audit.yml', 'app/**', 'scripts/**', '.github/workflows/mooncat-smoke.yml']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: mooncat-smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -29,6 +30,13 @@ jobs:
           "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'
           chmod +x gradlew
           ./gradlew :app:assembleFullRelease -PmooncatPreview=true -PmooncatAbi=x86 --no-daemon --max-workers=2 --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoonCat-TV-preview
+          path: app/build/outputs/apk/full/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - run: python3 -m pip install pillow
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -52,3 +60,8 @@ jobs:
           path: smoke-results/
           if-no-files-found: warn
           retention-days: 14
+
+  controls:
+    needs: smoke
+    if: github.ref == 'refs/heads/candidate/fire-tv-alpha16'
+    uses: ./.github/workflows/mooncat-functional-audit.yml

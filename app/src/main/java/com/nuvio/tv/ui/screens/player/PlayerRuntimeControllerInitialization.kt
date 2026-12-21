@@ -666,6 +666,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 AdaptiveTrackSelection.DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS,
                 AdaptiveTrackSelection.DEFAULT_BANDWIDTH_FRACTION
             )
+            val requireFullHd = contentType in listOf("movie", "series") && !_uiState.value.isServerStream
             trackSelector = object : DefaultTrackSelector(context, adaptiveTrackSelectionFactory) {
                 override fun selectAllTracks(
                     mappedTrackInfo: MappedTrackInfo,
@@ -747,6 +748,24 @@ internal fun PlayerRuntimeController.initializePlayer(
                             }
                         }
                     }
+                    // Keep lower adaptive variants out of both startup and rebuffer selection.
+                    if (requireFullHd) {
+                        for (renderer in 0 until mappedTrackInfo.rendererCount) {
+                            if (mappedTrackInfo.getRendererType(renderer) != C.TRACK_TYPE_VIDEO) continue
+                            val groups = mappedTrackInfo.getTrackGroups(renderer)
+                            for (g in 0 until groups.length) {
+                                val group = groups[g]
+                                for (i in 0 until group.length) {
+                                    val format = group.getFormat(i)
+                                    if (format.width > 0 && format.height in 1..1080 &&
+                                        !com.nuvio.tv.core.mooncat.MoonCatSourcePolicy.fullHdTrack(format.width, format.height)) {
+                                        rendererFormatSupports[renderer][g][i] =
+                                            RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val selectionParams = if (forceVc1VideoSelection) {
                         params.buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
@@ -798,11 +817,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     com.nuvio.tv.core.mooncat.MoonCatSourcePolicy.is4kLabel(
                         listOfNotNull(streamName, currentFilename, _uiState.value.currentStreamName).joinToString(" ")
                     )
-                val requireFullHd = contentType in listOf("movie", "series") && !_uiState.value.isServerStream
                 setParameters(buildUponParameters()
-                    .apply {
-                        if (requireFullHd) setMinVideoSize(1280, 721)
-                    }
                     .setMaxVideoSize(if (permit4k) 3840 else 1920, if (permit4k) 2160 else 1080)
                     .setExceedVideoConstraintsIfNecessary(false).setForceHighestSupportedBitrate(false))
                 if (preferredAudioLanguages.isNotEmpty()) {
@@ -1408,7 +1423,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
-                        if (contentType in listOf("movie", "series") && !_uiState.value.isServerStream) {
+                        if (requireFullHd) {
                             val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
                             val hasFullHd = video.any { group ->
                                 (0 until group.length).any { index ->

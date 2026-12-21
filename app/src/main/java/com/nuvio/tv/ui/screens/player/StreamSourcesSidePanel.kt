@@ -111,7 +111,7 @@ internal fun StreamSourcesSidePanel(
     }
     val firstStreamKey = streamKeys.firstOrNull()
     val streamFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    streamFocusRequesters.keys.retainAll(streamKeys.toSet())
+    remember(streamKeys) { streamFocusRequesters.keys.retainAll(streamKeys.toSet()) }
     streamKeys.forEach { key ->
         streamFocusRequesters.getOrPut(key) { FocusRequester() }
     }
@@ -332,7 +332,7 @@ internal fun StreamSourcesSidePanel(
                     androidx.tv.material3.Button(
                         onClick = onReload,
                         modifier = Modifier.focusRequester(retryFocus)
-                    ) { Text("Retry sources") }
+                    ) { Text(stringResource(R.string.stream_retry)) }
                 }
 
                 else -> {

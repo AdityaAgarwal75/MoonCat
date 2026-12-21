@@ -172,6 +172,15 @@ test("install-slow-fixture",lambda:install_fixture(8900))
 urllib.request.urlopen("http://127.0.0.1:8901/control?mode=http").read()
 test("fixture-details",launch_details)
 test("http-play-episode1",start_episode)
+if results[-1]["status"] == "PASS":
+ for cycle in range(1,21):
+  adb("shell","input","keyevent","KEYCODE_MEDIA_PAUSE")
+  time.sleep(.4)
+  adb("shell","input","keyevent","KEYCODE_MEDIA_PLAY")
+  time.sleep(.6)
+  if cycle % 5 == 0:
+   (ROOT/f"memory-{cycle}.txt").write_bytes(adb("shell","dumpsys","meminfo",PKG))
+   assert adb("shell","pidof",PKG).strip()
 test("player-pause-resume",pause_resume)
 test("audio-tracks-dialog",lambda:open_control("Audio tracks"))
 test("subtitles-dialog",lambda:open_control("Subtitles"))

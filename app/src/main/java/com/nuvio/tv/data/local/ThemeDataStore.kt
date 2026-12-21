@@ -38,7 +38,7 @@ class ThemeDataStore @Inject constructor(
     val themeSelection: Flow<ThemeSelection> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
             ThemeSelection(
-                theme = prefs[themeKey]?.let { name -> AppTheme.entries.firstOrNull { it.name == name } } ?: AppTheme.GOLD,
+                theme = prefs[themeKey]?.let { name -> AppTheme.entries.firstOrNull { it.name == name } } ?: AppTheme.VIOLET,
                 customColors = CustomThemeColors.decode(prefs[customThemeColorsKey])
             )
         }

@@ -87,18 +87,13 @@ object ThemeColors {
     )
 
     val White = ThemeColorPalette(
-        secondary = Color(0xFFDAC6FF),
-        secondaryVariant = Color(0xFF66409A),
-        onSecondary = Color(0xFF171127),
-        focusRing = Color(0xFFD9B8FF),
-        focusBackground = Color(0xFF403056),
-        background = Color(0xFF090C19),
-        backgroundElevated = Color(0xFF15192D),
-        backgroundCard = Color(0xFF20243A),
-        surface = Color(0xFF181B30),
-        panel = Color(0xFF101327),
-        menu = Color(0xFF191D33),
-        modal = Color(0xFF1B1D32)
+        secondary = NuvioPrimitives.neutral100,
+        secondaryVariant = NuvioPrimitives.neutral200,
+        onSecondary = NuvioPrimitives.neutral925,
+        onSecondaryVariant = NuvioPrimitives.neutral925,
+        focusRing = NuvioPrimitives.white,
+        focusBackground = Color(0xFF303030),
+        backgroundCard = NuvioPrimitives.neutral850
     )
 
     fun getColorPalette(

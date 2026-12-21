@@ -356,10 +356,10 @@ class StreamScreenViewModel @Inject constructor(
             StreamScreenEvent.OnRefresh -> {
                 updateUiStateIfChanged {
                     it.copy(
-                        isLoading = true,
+                        isLoading = it.allStreams.isEmpty(),
                         error = null,
                         selectedAddonFilter = null,
-                        filteredStreams = emptyList()
+                        filteredStreams = it.allStreams.take(STREAM_FILTER_PAGE_SIZE)
                     )
                 }
                 loadStreams(forceRefresh = true)
@@ -472,7 +472,7 @@ class StreamScreenViewModel @Inject constructor(
 
             updateUiStateIfChanged {
                 it.copy(
-                    isLoading = forceRefresh || it.allStreams.isEmpty(),
+                    isLoading = it.allStreams.isEmpty(),
                     error = null,
                     showDirectAutoPlayOverlay = if (directFlowActive) true else it.showDirectAutoPlayOverlay
                 )
@@ -716,7 +716,7 @@ class StreamScreenViewModel @Inject constructor(
                         NetworkResult.Loading -> {
                             updateUiStateIfChanged {
                                 it.copy(
-                                    isLoading = forceRefresh || it.allStreams.isEmpty(),
+                                    isLoading = it.allStreams.isEmpty(),
                                     showDirectAutoPlayOverlay = if (directAutoPlayFlowEnabledForSession) {
                                         true
                                     } else {

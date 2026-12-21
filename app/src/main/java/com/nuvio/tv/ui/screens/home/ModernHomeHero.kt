@@ -140,8 +140,8 @@ internal fun ModernHeroMediaLayer(
     val rawBackdrop by remember { derivedStateOf { heroBackdrop() } }
     val enriching by remember { derivedStateOf { enrichmentActive() } }
     var displayedBackdrop by remember { mutableStateOf(HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()) }
-    if (rawBackdrop != null && rawBackdrop != displayedBackdrop && !enriching) {
-        displayedBackdrop = rawBackdrop!!
+    LaunchedEffect(rawBackdrop, enriching) {
+        if (!enriching) rawBackdrop?.let { displayedBackdrop = it }
     }
     val imageModel = remember(
         localContext,
@@ -222,7 +222,7 @@ internal fun ModernHeroGradientLayer(
             }
             .drawWithCache {
                 val fullScreen = isFullScreen()
-                val horizontalFadeEndX = size.width * if (fullScreen) 0.65f else 0.45f
+                val horizontalFadeEndX = size.width * if (fullScreen) 0.78f else 0.58f
                 val colorStops = if (fullScreen) {
                     arrayOf(
                         0.0f to bgColor,
@@ -359,7 +359,7 @@ private fun HeroTitleContent(
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
     val descriptionMaxLines = 4
     val descriptionScale = if (portraitMode) 0.90f else 1f
-    val titleScale = if (portraitMode) 0.92f else 1f
+    val titleScale = if (portraitMode) 1f else 1.08f
     val metaScale = 1f
     val titleSpacing = NuvioTheme.spacing.sm * titleScale
     val metaSpacing = NuvioTheme.spacing.sm * metaScale

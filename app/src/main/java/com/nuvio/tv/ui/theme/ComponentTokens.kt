@@ -127,19 +127,19 @@ object NuvioComponents {
         row = NuvioRowComponentTokens(
             horizontalPadding = 48.dp,
             verticalPadding = 6.dp,
-            itemSpacing = 12.dp,
+            itemSpacing = 14.dp,
             titleBottomSpacing = 14.dp
         ),
         sidebar = NuvioSidebarComponentTokens(
             legacyCollapsedWidth = 72.dp,
             legacyExpandedWidth = 196.dp,
-            collapsedWidth = 184.dp,
+            collapsedWidth = 166.dp,
             expandedWidth = 230.dp,
             itemHeight = 52.dp,
-            itemWidth = 148.dp,
+            itemWidth = 138.dp,
             iconSize = 22.dp,
             leadingVisual = 34.dp,
-            panelRadius = 30.dp,
+            panelRadius = 20.dp,
             contentGap = 14.dp
         ),
         dialog = NuvioDialogComponentTokens(
@@ -164,10 +164,10 @@ object NuvioComponents {
         player = NuvioPlayerComponentTokens(
             overlayHorizontalPadding = 52.dp,
             overlayVerticalPadding = 36.dp,
-            controlSize = 44.dp,
+            controlSize = 48.dp,
             sidePanelWidth = 360.dp,
             railWidth = 280.dp,
-            progressHeight = 4.dp
+            progressHeight = 6.dp
         ),
         buttonHeight = 52.dp,
         chipHeight = 32.dp,

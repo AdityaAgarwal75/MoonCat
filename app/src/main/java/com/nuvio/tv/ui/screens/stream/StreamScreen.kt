@@ -928,7 +928,7 @@ private fun RightStreamSection(
                         )
                     }
                     sharedStream == null && streams.isEmpty() -> {
-                        EmptyState()
+                        ErrorState(stringResource(R.string.stream_no_streams), onRetry)
                     }
                     else -> {
                         StreamsList(
@@ -1000,9 +1000,11 @@ private fun ErrorState(
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
 
         var isFocused by remember { mutableStateOf(false) }
+        val retryFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { retryFocus.requestFocus() } }
         Card(
             onClick = onRetry,
-            modifier = Modifier.onFocusChanged { isFocused = it.isFocused },
+            modifier = Modifier.focusRequester(retryFocus).onFocusChanged { isFocused = it.isFocused },
             colors = CardDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 focusedContainerColor = NuvioTheme.colors.Secondary
@@ -1023,31 +1025,6 @@ private fun ErrorState(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun EmptyState() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier.padding(NuvioTheme.spacing.xxl)
-    ) {
-        Text(
-            text = stringResource(R.string.stream_no_streams),
-            style = MaterialTheme.typography.bodyLarge,
-            color = NuvioTheme.extendedColors.textSecondary,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
-
-        Text(
-            text = stringResource(R.string.stream_no_streams_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = NuvioTheme.extendedColors.textSecondary,
-            textAlign = TextAlign.Center
-        )
     }
 }
 

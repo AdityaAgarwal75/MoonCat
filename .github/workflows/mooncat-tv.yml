@@ -10,7 +10,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: mooncat-tv-${{ github.ref }}
+  group: mooncat-tv-${{ github.ref }}-${{ github.ref == 'refs/heads/candidate/fire-tv-alpha16' && github.sha || 'latest' }}
   cancel-in-progress: true
 jobs:
   tv:

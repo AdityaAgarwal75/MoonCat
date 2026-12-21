@@ -57,6 +57,17 @@ for key in ['KEYCODE_DPAD_DOWN', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT',
     adb('shell', 'input', 'keyevent', key)
     time.sleep(0.3)
 capture('03-navigation')
+# Keep compact screen previews with the job, alongside the full resolution artifact.
+import base64
+import io
+from PIL import Image
+for screen in sorted(out.glob('*.png')):
+    preview = Image.open(screen).convert('RGB')
+    preview.thumbnail((640, 360))
+    buffer = io.BytesIO()
+    preview.save(buffer, format='JPEG', quality=72)
+    print('TV_PREVIEW', screen.stem, base64.b64encode(buffer.getvalue()).decode('ascii'))
+
 logs = adb('logcat', '-d', '-v', 'threadtime').decode(errors='replace')
 (out / 'logcat.txt').write_text(logs)
 memory = adb('shell', 'dumpsys', 'meminfo', package).decode(errors='replace')

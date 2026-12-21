@@ -40,6 +40,19 @@ class StreamSearchSessionCacheTest {
     private val success = NetworkResult.Success(listOf(AddonStreams("source", null, listOf(source))))
 
     @Test
+    fun `timeout followed by reopening starts a fresh search`() = runTest {
+        val cache = StreamSearchSessionCache(backgroundScope)
+        val error = NetworkResult.Error("Provider timed out")
+        val first = async { cache.observe(key, false) { flowOf(error) }.toList() }
+        runCurrent()
+        assertEquals(error, first.await().last())
+        assertNull(cache.peek(key))
+        val second = async { cache.observe(key, false) { flowOf(success) }.toList() }
+        runCurrent()
+        assertEquals(success, second.await().last())
+    }
+
+    @Test
     fun `retracted source is not restored after discovery reports an error`() = runTest {
         val cache = StreamSearchSessionCache(backgroundScope)
         val error = NetworkResult.Error("Source exceeded the size limit")

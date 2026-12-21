@@ -94,6 +94,7 @@ fun HeroContentSection(
     nextEpisode: Video?,
     nextToWatch: NextToWatch?,
     onPlayClick: () -> Unit,
+    onSourcesClick: (() -> Unit)? = null,
     latestEpisodeLabel: String? = null,
     onPlayLatestEpisode: () -> Unit = {},
     isPlayEnabled: Boolean = true,
@@ -264,6 +265,21 @@ fun HeroContentSection(
                                 onPlayFocusRestored()
                             }
                         )
+
+                        if (onSourcesClick != null) {
+                            Button(
+                                onClick = onSourcesClick,
+                                colors = ButtonDefaults.colors(
+                                    containerColor = NuvioTheme.colors.BackgroundCard,
+                                    contentColor = Color.White,
+                                    focusedContainerColor = NuvioTheme.colors.Secondary,
+                                    focusedContentColor = NuvioTheme.colors.OnSecondary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+                            ) {
+                                Text(stringResource(R.string.cd_sources), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
 
                         if (latestEpisodeLabel != null) {
                             PlayButton(
@@ -447,9 +463,9 @@ internal fun PlayButton(
             .focusProperties { up = FocusRequester.Cancel },
         colors = ButtonDefaults.colors(
             containerColor = androidx.compose.ui.graphics.Color.White,
-            focusedContainerColor = androidx.compose.ui.graphics.Color.White,
+            focusedContainerColor = NuvioTheme.colors.Secondary,
             contentColor = androidx.compose.ui.graphics.Color.Black,
-            focusedContentColor = androidx.compose.ui.graphics.Color.Black
+            focusedContentColor = NuvioTheme.colors.OnSecondary
         ),
         shape = ButtonDefaults.shape(
             shape = RoundedCornerShape(NuvioTheme.spacing.xxl)

@@ -2485,6 +2485,8 @@ private fun MetaDetailsContent(
                         nextEpisode = nextEpisode,
                         nextToWatch = nextToWatch,
                         onPlayClick = { if (shufflePoolEmpty) showRandomEpisodeOverlay = true else heroPlayClick() },
+                        onSourcesClick = if (isPlayEnabled && !shufflePoolEmpty && showManualPlayOption)
+                            heroPlayManualClick else null,
                         latestEpisodeLabel = latestEpisode?.takeIf { isSeries && canPlayEpisode(it) }?.let {
                             stringResource(R.string.mooncat_play_latest_episode, it.season ?: 0, it.episode ?: 0)
                         },
