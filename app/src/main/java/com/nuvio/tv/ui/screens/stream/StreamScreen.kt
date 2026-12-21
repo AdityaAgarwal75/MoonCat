@@ -535,9 +535,9 @@ fun StreamScreen(
         if (showP2pConsentDialog && pendingTorrentPlaybackInfo != null) {
             P2pConsentDialog(
                 onEnableP2p = {
+                    val info = pendingTorrentPlaybackInfo ?: return@P2pConsentDialog
                     viewModel.enableP2p()
                     showP2pConsentDialog = false
-                    val info = pendingTorrentPlaybackInfo!!
                     pendingTorrentPlaybackInfo = null
                     routePlayback(info)
                 },

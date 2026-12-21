@@ -50,21 +50,11 @@ class PlaybackSourceSession(
                     else selectMetadata(snapshots, language, preserveOrder = true)
                 Selection(winner, snapshots.value.candidates, snapshots.value.complete)
             }
-            // A bounded torrent sample can time out before metadata arrives.
-            // Permit native startup, whose startup watchdog now also covers zero frames.
-            // Never retry an HTTP endpoint already rejected by its probe.
-            result ?: Selection(deadlineFallback(snapshots.value.candidates, language),
-                snapshots.value.candidates, snapshots.value.complete)
+            result ?: Selection(null, snapshots.value.candidates, snapshots.value.complete)
         } finally {
             discoveryJob.cancelAndJoin()
         }
     }
-
-    /** Only unverified torrent metadata may use native startup after a deadline.
-     * Rejected HTTP URLs return to the picker instead of being retried blindly.
-     */
-    internal fun deadlineFallback(candidates: List<Stream>, language: String): Stream? =
-        MoonCatSourcePolicy.readinessOrder(candidates, language).firstOrNull { it.isTorrent() }
 
     suspend fun selectWithinBudget(
         snapshots: StateFlow<Snapshot>,
@@ -74,7 +64,7 @@ class PlaybackSourceSession(
         prepareTorrent: suspend (List<Stream>) -> Stream?
     ): Stream? = withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) {
         select(snapshots, language, probeDirect, prepareTorrent)
-    } ?: deadlineFallback(snapshots.value.candidates, language)
+    }
 
     companion object {
         // Migrate the old instant/unlimited UI choices to finite, useful budgets.
@@ -152,11 +142,11 @@ class PlaybackSourceSession(
         }
         try {
             val first = results.receive()
-            if (first == null) return@coroutineScope results.receive() ?: deadlineFallback(snapshots.value.candidates, language)
-            if (MoonCatSourcePolicy.qualityTier(first) == 0) return@coroutineScope first
-            val alternate = withTimeoutOrNull(250L) { results.receive() }
+            if (first == null) return@coroutineScope results.receive()
+            if (MoonCatSourcePolicy.languageTier(first, language) == 0) return@coroutineScope first
+            val alternate = withTimeoutOrNull(1_000L) { results.receive() }
             if (alternate != null && MoonCatSourcePolicy.qualityTier(alternate) == 0 &&
-                MoonCatSourcePolicy.languageTier(alternate, language) <= MoonCatSourcePolicy.languageTier(first, language)
+                MoonCatSourcePolicy.languageTier(alternate, language) < MoonCatSourcePolicy.languageTier(first, language)
             ) alternate else first
         } finally {
             jobs.forEach { it.cancel() }

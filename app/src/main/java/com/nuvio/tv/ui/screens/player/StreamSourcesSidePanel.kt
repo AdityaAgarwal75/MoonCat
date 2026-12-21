@@ -111,6 +111,7 @@ internal fun StreamSourcesSidePanel(
     }
     val firstStreamKey = streamKeys.firstOrNull()
     val streamFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    streamFocusRequesters.keys.retainAll(streamKeys.toSet())
     streamKeys.forEach { key ->
         streamFocusRequesters.getOrPut(key) { FocusRequester() }
     }
@@ -319,20 +320,19 @@ internal fun StreamSourcesSidePanel(
                     }
                 }
 
-                uiState.sourceStreamsError != null && uiState.sourceFilteredStreams.isEmpty() -> {
+                uiState.sourceFilteredStreams.isEmpty() -> {
+                    val retryFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { runCatching { retryFocus.requestFocus() } }
                     Text(
-                        text = uiState.sourceStreamsError,
+                        text = uiState.sourceStreamsError ?: stringResource(R.string.sources_no_streams),
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.White.copy(alpha = 0.85f)
                     )
-                }
-
-                uiState.sourceFilteredStreams.isEmpty() -> {
-                    Text(
-                        text = stringResource(R.string.sources_no_streams),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.7f)
-                    )
+                    Spacer(Modifier.height(NuvioTheme.spacing.lg))
+                    androidx.tv.material3.Button(
+                        onClick = onReload,
+                        modifier = Modifier.focusRequester(retryFocus)
+                    ) { Text("Retry sources") }
                 }
 
                 else -> {

@@ -119,7 +119,7 @@ internal fun PlayerRuntimeController.requestAudioLanguage(language: String) {
                                 val eligible = state.sourceAllStreams.filter { stream ->
                                     stream.audioSourceKey() !in attempted &&
                                         stream.audioSourceKey() != originalRequestKey &&
-                                        MoonCatSourcePolicy.canInspectAudio(stream) &&
+                                        MoonCatSourcePolicy.eligibleForAutoPlay(stream) &&
                                         (stream.getStreamUrl() != null || stream.isTorrent()) &&
                                         stream.externalUrl == null && stream.youTubeIdToResolve() == null
                                 }

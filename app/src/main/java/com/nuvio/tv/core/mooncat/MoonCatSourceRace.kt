@@ -121,7 +121,7 @@ object MoonCatSourceRace {
                 val resolution = Regex("RESOLUTION=(\\d+)x(\\d+)", RegexOption.IGNORE_CASE).find(lines[index])
                 val width = resolution?.groupValues?.get(1)?.toIntOrNull() ?: 0
                 val height = resolution?.groupValues?.get(2)?.toIntOrNull() ?: 0
-                if (width > 1920 || height > 1080) return@mapNotNull null
+                if (resolution != null && !MoonCatSourcePolicy.fullHdTrack(width, height)) return@mapNotNull null
                 val uri = lines.getOrNull(index + 1)?.takeUnless { it.startsWith("#") } ?: return@mapNotNull null
                 base.resolve(uri)?.takeIf { it.isHttps || !base.isHttps }?.toString()?.let { height to it }
             }.maxByOrNull { it.first }?.second

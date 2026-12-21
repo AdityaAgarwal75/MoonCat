@@ -798,7 +798,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                     com.nuvio.tv.core.mooncat.MoonCatSourcePolicy.is4kLabel(
                         listOfNotNull(streamName, currentFilename, _uiState.value.currentStreamName).joinToString(" ")
                     )
+                val requireFullHd = contentType in listOf("movie", "series") && !_uiState.value.isServerStream
                 setParameters(buildUponParameters()
+                    .apply {
+                        if (requireFullHd) setMinVideoSize(1280, 721)
+                    }
                     .setMaxVideoSize(if (permit4k) 3840 else 1920, if (permit4k) 2160 else 1080)
                     .setExceedVideoConstraintsIfNecessary(false).setForceHighestSupportedBitrate(false))
                 if (preferredAudioLanguages.isNotEmpty()) {
@@ -1404,6 +1408,23 @@ internal fun PlayerRuntimeController.initializePlayer(
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
+                        if (contentType in listOf("movie", "series") && !_uiState.value.isServerStream) {
+                            val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                            val hasFullHd = video.any { group ->
+                                (0 until group.length).any { index ->
+                                    val format = group.getTrackFormat(index)
+                                    format.width <= 0 || format.height <= 0 ||
+                                        com.nuvio.tv.core.mooncat.MoonCatSourcePolicy.fullHdTrack(format.width, format.height) ||
+                                        format.height > 1080
+                                }
+                            }
+                            if (video.isNotEmpty() && !hasFullHd) {
+                                _exoPlayer?.pause()
+                                val message = "This source has no Full HD video."
+                                if (!tryAlternativeSource(message)) _uiState.update { it.copy(error = message) }
+                                return
+                            }
+                        }
                         updateAvailableTracks(tracks)
                     }
 

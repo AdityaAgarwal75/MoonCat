@@ -58,7 +58,21 @@ internal fun PlayerRuntimeController.tryAlternativeSource(detailedError: String)
                 }
                 ensureActive()
                 if (!ownsRequest()) return@launch
-                val candidate = available.firstOrNull() ?: break
+                if (available.isEmpty()) break
+                val snapshot = com.nuvio.tv.core.mooncat.PlaybackSourceSession.Snapshot(available, true)
+                val candidate = com.nuvio.tv.core.mooncat.PlaybackSourceSession().selectWithinBudget(
+                    snapshots = kotlinx.coroutines.flow.MutableStateFlow(snapshot),
+                    language = language,
+                    timeoutMs = 8_000L,
+                    probeDirect = { com.nuvio.tv.core.mooncat.MoonCatSourceRace.choose(it, language) },
+                    prepareTorrent = { streams ->
+                        if (torrentSettings.settings.first().p2pEnabled) {
+                            torrentService.chooseReadySource(streams,
+                                com.nuvio.tv.core.mooncat.PlaybackPreferences.MAX_BYTES, language)
+                        } else null
+                    }
+                ) ?: break
+                if (!ownsRequest()) return@launch
                 sourceFailoverSession.attempted(candidate)
                 sourceRecoveryGate.takeFailure(ticket)
                 switchToSourceStream(candidate, resumePositionMs = position)

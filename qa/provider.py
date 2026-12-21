@@ -50,11 +50,11 @@ class Handler(BaseHTTPRequestHandler):
   if path.startswith("/stream/"):
    size=(PACK/filename).stat().st_size;hint={"filename":filename,"bingeGroup":"qa-release","videoSize":size}
    if STATE["mode"]=="http":
-    streams=[{"name":"QA Hindi 360p","title":"Fast HTTP" if fast else "Slow HTTP","url":base+("/media/" if fast else "/slow/")+filename,"behaviorHints":hint}]
+    streams=[{"name":"QA Hindi 1080p","title":"Fast HTTP" if fast else "Slow HTTP","url":base+("/media/" if fast else "/slow/")+filename,"behaviorHints":hint}]
    elif fast:
-    streams=[{"name":"QA Hindi 360p","title":"Verified fixture torrent | seeds: 20","infoHash":HASH,"fileIdx":STATE["files"].index("MooncatPlaybackPack/"+filename),"sources":["tracker:http://10.0.2.2:8900/announce"],"behaviorHints":hint}]
+    streams=[{"name":"QA Hindi 1080p","title":"Verified fixture torrent | seeds: 20","infoHash":HASH,"fileIdx":STATE["files"].index("MooncatPlaybackPack/"+filename),"sources":["tracker:http://10.0.2.2:8900/announce"],"behaviorHints":hint}]
    else:
-    streams=[{"name":"QA Hindi 360p","title":"Unreachable torrent "+str(i)+" | seeds: 9999","infoHash":hashlib.sha1(("mooncat-dead-"+str(i)).encode()).hexdigest(),"fileIdx":STATE["files"].index("MooncatPlaybackPack/"+filename),"sources":["tracker:http://10.0.2.2:8900/announce"],"behaviorHints":hint} for i in range(12)]
+    streams=[{"name":"QA Hindi 1080p","title":"Unreachable torrent "+str(i)+" | seeds: 9999","infoHash":hashlib.sha1(("mooncat-dead-"+str(i)).encode()).hexdigest(),"fileIdx":STATE["files"].index("MooncatPlaybackPack/"+filename),"sources":["tracker:http://10.0.2.2:8900/announce"],"behaviorHints":hint} for i in range(12)]
    return self.json({"streams":streams})
   if path.startswith("/slow/"):time.sleep(12)
   if path.startswith(("/media/","/slow/")):

@@ -187,14 +187,14 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
 
     val requestKey = buildSourceRequestKey(type = type, videoId = vid, season = seasonArg, episode = episodeArg)
     val state = _uiState.value
-    val hasCachedPayload = state.sourceAllStreams.isNotEmpty() || state.sourceStreamsError != null
+    val hasCachedPayload = state.sourceAllStreams.isNotEmpty() && state.sourceStreamsError == null
 
     // Fully completed cache hit — nothing to do
     if (!forceRefresh && requestKey == sourceStreamsCacheRequestKey && hasCachedPayload && sourceStreamsFetchCompleted) {
         return
     }
     // Already loading the same request — don't restart
-    if (!forceRefresh && state.isLoadingSourceStreams && requestKey == sourceStreamsCacheRequestKey) {
+    if (!forceRefresh && sourceStreamsJob?.isActive == true && requestKey == sourceStreamsCacheRequestKey) {
         return
     }
 
@@ -206,6 +206,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
     sourceStreamsScope = newScope
     sourceChipErrorDismissJob?.cancel()
     sourceStreamsFetchCompleted = false
+    if (targetChanged) sourceFilterFullList = emptyList()
     sourceStreamsJob = newScope.launch {
         sourceStreamsCacheRequestKey = requestKey
         sourceStreamsFetchCompleted = false
@@ -214,10 +215,10 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
             it.copy(
                 isLoadingSourceStreams = true,
                 sourceStreamsError = null,
-                sourceAllStreams = if (forceRefresh || targetChanged) emptyList() else it.sourceAllStreams,
+                sourceAllStreams = if (targetChanged) emptyList() else it.sourceAllStreams,
                 sourceSelectedAddonFilter = if (forceRefresh || targetChanged) null else it.sourceSelectedAddonFilter,
-                sourceFilteredStreams = if (forceRefresh || targetChanged) emptyList() else it.sourceFilteredStreams,
-                sourceAvailableAddons = if (forceRefresh || targetChanged) emptyList() else it.sourceAvailableAddons,
+                sourceFilteredStreams = if (targetChanged) emptyList() else it.sourceFilteredStreams,
+                sourceAvailableAddons = if (targetChanged) emptyList() else it.sourceAvailableAddons,
                 sourceChips = if (forceRefresh || targetChanged) emptyList() else it.sourceChips
             )
         }
@@ -238,12 +239,14 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
             videoId = vid,
             season = seasonArg,
             episode = episodeArg,
-            forceRefresh = forceRefresh
+            forceRefresh = forceRefresh || (!targetChanged && !hasCachedPayload)
         ).collect { result ->
+            if (sourceStreamsScope !== newScope) return@collect
             when (result) {
                 is NetworkResult.Success -> {
                     val addonStreams = StreamAutoPlaySelector.orderAddonStreams(result.data, installedAddonOrder, preferredServerNames)
                     val allStreams = addonStreams.flatMap { it.streams }
+                    if (allStreams.isEmpty() && _uiState.value.sourceAllStreams.isNotEmpty()) return@collect
                     val availableAddons = addonStreams.map { it.addonName }
                     _uiState.update {
                         // On resume, merge fresh results with any previously cached streams
@@ -317,6 +320,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
                 }
             }
         }
+        if (sourceStreamsScope !== newScope) return@launch
         sourceStreamsFetchCompleted = true
         _uiState.update { it.copy(isLoadingSourceStreams = false) }
         markRemainingSourceChipsAsError()

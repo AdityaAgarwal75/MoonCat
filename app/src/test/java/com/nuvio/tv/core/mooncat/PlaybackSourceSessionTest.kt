@@ -13,7 +13,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackSourceSessionTest {
-    @Test fun `deadline fallback ranks torrents instead of trusting discovery arrival order`() = runTest {
+    @Test fun `deadline never promotes an unverified torrent`() = runTest {
         val dead = source("1080p Hindi seeds: 0").copy(infoHash = "dead")
         val healthy = source("1080p Hindi seeds: 100").copy(infoHash = "healthy")
         val result = PlaybackSourceSession().discoverAndSelect(
@@ -24,7 +24,16 @@ class PlaybackSourceSessionTest {
             language = "hi", timeoutMs = 500L,
             probeDirect = { null }, prepareTorrent = { awaitCancellation() }
         )
-        assertEquals(healthy, result.stream)
+        assertNull(result.stream)
+    }
+
+    @Test fun `wait briefly for a ready Hindi stream before starting English`() = runTest {
+        val english = source("1080p English", "https://cdn.example/film")
+        val hindi = source("1080p Hindi").copy(infoHash = "dub")
+        val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(english, hindi), true))
+        val session = PlaybackSourceSession()
+        assertEquals(hindi, session.select(states, "hi", { english }, { delay(600); hindi }))
+        assertEquals(english, session.select(states, "hi", { english }, { delay(1500); hindi }))
     }
 
     @Test fun `direct and torrent probes race and slower work is cancelled`() = runTest {
@@ -46,10 +55,10 @@ class PlaybackSourceSessionTest {
         assertEquals(fullHd, PlaybackSourceSession().select(states, "hi", { hd }, { delay(100); fullHd }))
     }
 
-    @Test fun `timed out torrent probes fall back to normal player`() = runTest {
+    @Test fun `failed probes return to the picker`() = runTest {
         val torrent = source("1080p Hindi").copy(infoHash = "fallback-hash")
         val states = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(torrent), true))
-        assertEquals(torrent, PlaybackSourceSession().select(states, "hi", { null }, { null }))
+        assertNull(PlaybackSourceSession().select(states, "hi", { null }, { null }))
     }
 
     @Test fun `nearby torrent providers share the first native preload`() = runTest {
@@ -132,11 +141,11 @@ class PlaybackSourceSessionTest {
             { error("must use player resolver") }, { error("not a torrent") }))
     }
 
-    @Test fun `torrent fallback chooses availability hint over a dead high quality release`() = runTest {
+    @Test fun `only a ready torrent can win`() = runTest {
         val dead = source("1080p Hindi seeds: 0").copy(infoHash = "dead")
         val healthy = source("1080p Hindi seeds: 100").copy(infoHash = "healthy")
         assertEquals(healthy, PlaybackSourceSession().select(
-            MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(dead, healthy), true)), "hi", { null }, { null }))
+            MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(dead, healthy), true)), "hi", { null }, { it.firstOrNull() }))
     }
 
     @Test fun `discovery shortlist retains fallback beyond thirty two preferred results`() {
@@ -255,7 +264,8 @@ class PlaybackSourceSessionTest {
                 try { awaitCancellation() } finally { probeCancelled = true }
             }
         )
-        assertEquals(candidate, selection.stream)
+        assertNull(selection.stream)
+        assertEquals(listOf(candidate), selection.candidates)
         assertEquals(1_000L, testScheduler.currentTime)
         assertTrue(discoveryCancelled)
         assertTrue(probeCancelled)

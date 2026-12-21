@@ -67,6 +67,10 @@ object MoonCatSourcePolicy {
                 .thenBy { releaseTier(it) }.thenByDescending { advertisedSeeders(it) }
         )
 
+    // Letterboxed films are often encoded with the black bars removed.
+    fun fullHdTrack(width: Int, height: Int): Boolean =
+        (width == 1920 && height in 720..1080) || (height == 1080 && width in 1280..1920)
+
     fun eligibleForAutoPlay(stream: Stream): Boolean = qualityTier(stream) == 0 &&
         !cameraRelease.containsMatchIn(text(stream)) && withinUserSizeLimit(stream) && availabilityTier(stream) != 2
 

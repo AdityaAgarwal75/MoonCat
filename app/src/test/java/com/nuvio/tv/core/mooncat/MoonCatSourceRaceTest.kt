@@ -92,6 +92,9 @@ class MoonCatSourceRaceTest {
     }
 
     @Test fun `HLS chooses a1080 variant and rejects an exclusively4k manifest`() {
+        assertTrue(MoonCatSourcePolicy.fullHdTrack(1920, 800))
+        assertFalse(MoonCatSourcePolicy.fullHdTrack(1280, 720))
+        assertNull(MoonCatSourceRace.playlistTarget("#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\nlow.m3u8", "https://cdn.example/list.m3u8"))
         val master = """#EXTM3U
             #EXT-X-STREAM-INF:BANDWIDTH=20000000,RESOLUTION=3840x2160
             ultra.m3u8
