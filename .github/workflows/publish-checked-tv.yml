@@ -1,0 +1,44 @@
+name: Publish checked Fire TV candidate
+on:
+  push:
+    branches: [candidate/fire-tv-alpha16]
+    paths: ['.github/workflows/publish-checked-tv.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_COMMIT: '1ed3df0996cdc1c18715dcf94bc9fcd3c5310b76'
+      BUILD_ID: '50817778767'
+      SMOKE_ID: '50817778733'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.VERIFIED_COMMIT }}
+          persist-credentials: false
+      - name: Verify candidate checks and artifact identity
+        env:
+          CERT: ${{ secrets.MOONCAT_V2_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for id in "$BUILD_ID" "$SMOKE_ID"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e '.conclusion=="success" and .head_sha==env.VERIFIED_COMMIT and .head_branch=="candidate/fire-tv-alpha16"'
+          done
+          gh run download "$BUILD_ID" --repo "$GITHUB_REPOSITORY" -n MoonCat-TV-validation-105 -D verified
+          cd "$(dirname "$(find verified -name SHA256SUMS -print -quit)")"
+          sha256sum --check SHA256SUMS
+          apk=MoonCat-v3.0.0-alpha.16-FireTV.apk
+          gh release download v3.0.0-alpha.15 -R "$GITHUB_REPOSITORY" -p '*-FireTV.apk' -O old.apk
+          echo "7ba38c89e76e9b66f9b2ed749e83c45271699be0ace8dc73e86423241e177bff  old.apk" | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -printf '%h\n' | sort -V | tail -1)
+          [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]
+          for file in old.apk "$apk"; do
+            "$tools/apksigner" verify --print-certs "$file" | grep -F "Signer #1 certificate SHA-256 digest: $CERT"
+          done
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "name='dev.mooncat.tv.v2' versionCode='30016' versionName='3.0.0-alpha.16'" badging.txt
+          grep -F "native-code: 'armeabi-v7a'" badging.txt
+          gh release create v3.0.0-alpha.16 "$apk" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$VERIFIED_COMMIT" --title "MoonCat 3.0.0-alpha.16" --notes-file "$GITHUB_WORKSPACE/docs/RELEASE-v3.md" --prerelease
