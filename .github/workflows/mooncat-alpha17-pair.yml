@@ -26,7 +26,10 @@ jobs:
           java-version: '17'
           cache: gradle
       - name: Install SDK
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0'
       - name: Validate application data
         run: |
           python3 scripts/validate_tv_assets.py
