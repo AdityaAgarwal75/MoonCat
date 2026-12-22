@@ -12,8 +12,15 @@ object MoonCatTorrentRace {
     const val MAX_CANDIDATES = 4
     const val DEADLINE_MS = 6_000L
     const val QUALITY_GRACE_MS = 700L
-    suspend fun choose(candidates: List<Stream>, preferredLanguage: String = "hi", allow4k: Boolean = false, probe: suspend (Stream) -> Boolean): Stream? = coroutineScope {
-        val ranked = MoonCatSourcePolicy.readinessOrder(MoonCatSourcePolicy.playbackCandidates(candidates, preferredLanguage, allow4k), preferredLanguage).filter { it.isTorrent() }
+    suspend fun choose(
+        candidates: List<Stream>, preferredLanguage: String = "hi", allow4k: Boolean = false,
+        includeFallback: Boolean = false, probe: suspend (Stream) -> Boolean
+    ): Stream? = coroutineScope {
+        val ranked = (if (includeFallback) MoonCatSourcePolicy.rank(
+            candidates.filter(MoonCatSourcePolicy::eligibleForPlaybackFallback), preferredLanguage, allow4k
+        ) else MoonCatSourcePolicy.readinessOrder(
+            MoonCatSourcePolicy.playbackCandidates(candidates, preferredLanguage, allow4k), preferredLanguage
+        )).filter { it.isTorrent() }
             .distinctBy { "${it.getEffectiveInfoHash()}:${it.getEffectiveFileIdx()}" }
             .let { all ->
                 val reserved = listOfNotNull(
@@ -58,8 +65,8 @@ object MoonCatTorrentRace {
             }
             // Results arrive in preload completion order; prefer the configured
             // language and otherwise use the first verified preload.
-            ready.minWithOrNull(compareBy<Stream> { MoonCatSourcePolicy.languageTier(it, preferredLanguage) }
-                .thenBy { MoonCatSourcePolicy.qualityTier(it) })
+            ready.minWithOrNull(compareBy<Stream> { MoonCatSourcePolicy.qualityTier(it) }
+                .thenBy { MoonCatSourcePolicy.languageTier(it, preferredLanguage) })
         } finally { jobs.forEach { it.cancel() } }
     }
 }

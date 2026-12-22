@@ -128,7 +128,7 @@ class TorrentService @Inject constructor(
     }
 
     /** Race small, verified preloads without disturbing an existing playing stream. */
-    suspend fun chooseReadySource(candidates: List<com.nuvio.tv.domain.model.Stream>, maxFileBytes: Long, preferredLanguage: String = "hi", allow4k: Boolean = false, maxHdEpisodeBytes: Long? = null): com.nuvio.tv.domain.model.Stream? = withContext(Dispatchers.IO) {
+    suspend fun chooseReadySource(candidates: List<com.nuvio.tv.domain.model.Stream>, maxFileBytes: Long, preferredLanguage: String = "hi", allow4k: Boolean = false, maxHdEpisodeBytes: Long? = null, includeFallback: Boolean = false): com.nuvio.tv.domain.model.Stream? = withContext(Dispatchers.IO) {
         startMutex.withLock {
             if (_state.value is TorrentState.Streaming || _state.value is TorrentState.Connecting) return@withLock null
             // Finish cleanup of the outgoing episode before preparing its successor.
@@ -141,7 +141,7 @@ class TorrentService @Inject constructor(
             val candidateRoutes = java.util.concurrent.ConcurrentHashMap<com.nuvio.tv.domain.model.Stream, NuvioStream>()
             var winner: com.nuvio.tv.domain.model.Stream? = null
             try {
-                winner = com.nuvio.tv.core.mooncat.MoonCatTorrentRace.choose(candidates, preferredLanguage, allow4k) { candidate ->
+                winner = com.nuvio.tv.core.mooncat.MoonCatTorrentRace.choose(candidates, preferredLanguage, allow4k, includeFallback) { candidate ->
                     val hash = candidate.getEffectiveInfoHash() ?: return@choose false
                     // Stremio's sources use tracker: prefixes (and may also contain
                     // dht: entries); only tracker URLs belong in magnet tr parameters.

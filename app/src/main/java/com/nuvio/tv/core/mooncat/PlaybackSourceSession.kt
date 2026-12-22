@@ -61,9 +61,95 @@ class PlaybackSourceSession(
         language: String,
         timeoutMs: Long,
         probeDirect: suspend (List<Stream>) -> Stream?,
-        prepareTorrent: suspend (List<Stream>) -> Stream?
-    ): Stream? = withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) {
-        select(snapshots, language, probeDirect, prepareTorrent)
+        prepareTorrent: suspend (List<Stream>) -> Stream?,
+        includeFallback: Boolean = false
+    ): Stream? {
+        var fallback: Stream? = null
+        return withTimeoutOrNull(timeoutMs.coerceAtLeast(1L)) {
+            if (includeFallback) selectWithFallback(snapshots, language, probeDirect, prepareTorrent) { fallback = it }
+            else select(snapshots, language, probeDirect, prepareTorrent)
+        } ?: fallback
+    }
+
+    internal fun qualityOf(stream: Stream): Int =
+        stream.playbackProbeQualityTier ?: MoonCatSourcePolicy.qualityTier(stream)
+
+    private data class Ready(val stream: Stream, val probed: Boolean)
+
+    /** Keep late providers in play briefly after getting a lower-quality or unprobed result. */
+    private suspend fun selectWithFallback(
+        snapshots: StateFlow<Snapshot>,
+        language: String,
+        probeDirect: suspend (List<Stream>) -> Stream?,
+        prepareTorrent: suspend (List<Stream>) -> Stream?,
+        remember: (Stream) -> Unit
+    ): Stream? = coroutineScope {
+        val results = Channel<Ready?>(Channel.UNLIMITED)
+        fun routed(stream: Stream) = stream.serverTarget != null || stream.isYouTube() ||
+            (stream.isDirectDebrid() && stream.getStreamUrl() == null)
+        fun eligible(stream: Stream) = MoonCatSourcePolicy.eligibleForPlaybackFallback(stream)
+        val jobs = listOf(false, true).map { torrent ->
+            launch {
+                val attempted = mutableSetOf<String>()
+                while (true) {
+                    fun available(s: Stream) = eligible(s) && !routed(s) &&
+                        s.isTorrent() == torrent && (torrent || s.getStreamUrl() != null) &&
+                        s.playbackRequestKey() !in attempted
+                    val state = snapshots.first { it.complete || it.candidates.any(::available) }
+                    val batch = probeBatch(
+                        state.candidates.filter(::available), language,
+                        limit = if (torrent) MoonCatTorrentRace.MAX_CANDIDATES else MoonCatSourceRace.MAX_CANDIDATES,
+                        includeFallback = true
+                    )
+                    if (batch.isEmpty()) break
+                    attempted.addAll(batch.map { it.playbackRequestKey() })
+                    val winner = try {
+                        if (torrent) withTimeoutOrNull(torrentReadyTimeoutMs) { prepareTorrent(batch) }
+                        else withTimeoutOrNull(3_000L) { probeDirect(batch) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (winner != null) {
+                        results.send(Ready(winner, probed = true))
+                        // The torrent engine owns one retained preload; probing another
+                        // batch would discard it before the player takes ownership.
+                        if (torrent || qualityOf(winner) == 0) break
+                    }
+                }
+                results.send(null)
+            }
+        } + launch {
+            val state = snapshots.first { it.complete || it.candidates.any { s -> eligible(s) && routed(s) } }
+            if (!state.complete) withTimeoutOrNull(languageGraceMs) { snapshots.first { it.complete } }
+            MoonCatSourcePolicy.rank(snapshots.value.candidates.filter { eligible(it) && routed(it) }, language)
+                .firstOrNull()?.let { results.send(Ready(it, probed = false)) }
+            results.send(null)
+        }
+
+        val rank = compareBy<Ready> { !it.probed }
+            .thenBy { qualityOf(it.stream) }
+        var best: Ready? = null
+        var remaining = jobs.size
+        fun accept(ready: Ready?) {
+            if (ready == null) {
+                remaining--
+            } else if (best == null || rank.compare(ready, best!!) < 0) {
+                best = ready
+                remember(ready.stream)
+            }
+        }
+        fun strong() = best?.let { it.probed && qualityOf(it.stream) == 0 } == true
+        try {
+            while (remaining > 0 && best == null) accept(results.receive())
+            if (!strong()) withTimeoutOrNull(750L) {
+                while (remaining > 0 && !strong()) accept(results.receive())
+            }
+            best?.stream
+        } finally {
+            jobs.forEach { it.cancel() }
+        }
     }
 
     companion object {
@@ -156,9 +242,13 @@ class PlaybackSourceSession(
     /** Reserve slots for both transports and language fallbacks before filling the batch.
      * Ten dead Hindi files must not crowd a healthy English source out of the race.
      */
-    internal fun probeBatch(streams: List<Stream>, language: String, limit: Int = 8): List<Stream> {
-        val ranked = MoonCatSourcePolicy.readinessOrder(streams, language)
-            .distinctBy { it.playbackRequestKey() }
+    internal fun probeBatch(
+        streams: List<Stream>, language: String, limit: Int = 8, includeFallback: Boolean = false
+    ): List<Stream> {
+        val ordered = if (includeFallback) MoonCatSourcePolicy.rank(
+            streams.filter(MoonCatSourcePolicy::eligibleForPlaybackFallback), language
+        ) else MoonCatSourcePolicy.readinessOrder(streams, language)
+        val ranked = ordered.distinctBy { it.playbackRequestKey() }
         val batch = linkedMapOf<String, Stream>()
         for (torrent in listOf(false, true)) {
             for (preferred in listOf(true, false)) {

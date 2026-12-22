@@ -42,7 +42,9 @@ internal fun PlayerRuntimeController.tryAlternativeSource(detailedError: String)
                 suspend fun candidates() = withContext(Dispatchers.Default) {
                     com.nuvio.tv.core.mooncat.PlaybackPreferences.order(
                         sourceFailoverSession.candidates(_uiState.value.sourceAllStreams, language), contentLanguage,
-                        com.nuvio.tv.core.mooncat.PlaybackPreferences.isAnime(metaGenres.joinToString(), contentLanguage, currentVideoId))
+                        com.nuvio.tv.core.mooncat.PlaybackPreferences.isAnime(metaGenres.joinToString(), contentLanguage, currentVideoId),
+                        includeFallback = true
+                    )
                 }
                 var available = candidates()
                 if (available.isEmpty()) {
@@ -64,13 +66,14 @@ internal fun PlayerRuntimeController.tryAlternativeSource(detailedError: String)
                     snapshots = kotlinx.coroutines.flow.MutableStateFlow(snapshot),
                     language = language,
                     timeoutMs = 8_000L,
-                    probeDirect = { com.nuvio.tv.core.mooncat.MoonCatSourceRace.choose(it, language) },
+                    probeDirect = { com.nuvio.tv.core.mooncat.MoonCatSourceRace.choose(it, language, includeFallback = true) },
                     prepareTorrent = { streams ->
                         if (torrentSettings.settings.first().p2pEnabled) {
                             torrentService.chooseReadySource(streams,
-                                com.nuvio.tv.core.mooncat.PlaybackPreferences.MAX_BYTES, language)
+                                com.nuvio.tv.core.mooncat.PlaybackPreferences.MAX_BYTES, language, includeFallback = true)
                         } else null
-                    }
+                    },
+                    includeFallback = true
                 ) ?: break
                 if (!ownsRequest()) return@launch
                 sourceFailoverSession.attempted(candidate)

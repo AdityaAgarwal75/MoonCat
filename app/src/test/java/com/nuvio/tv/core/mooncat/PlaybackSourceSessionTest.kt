@@ -13,6 +13,41 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackSourceSessionTest {
+    @Test fun `late Full HD from another provider beats a healthy lower-quality result`() = runTest {
+        val low = source("720p Hindi", "https://cdn.example/720")
+        val high = source("1080p Hindi", "https://other.example/1080")
+        val state = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(low)))
+        val result = async {
+            PlaybackSourceSession().selectWithinBudget(state, "hi", 2_000L,
+                probeDirect = { it.single() }, prepareTorrent = { null }, includeFallback = true)
+        }
+        runCurrent()
+        assertFalse(result.isCompleted)
+        advanceTimeBy(150)
+        state.value = PlaybackSourceSession.Snapshot(listOf(low, high), complete = true)
+        assertEquals(high, result.await())
+    }
+
+    @Test fun `downloadable fallback starts before an unfinished provider can force manual selection`() = runTest {
+        val low = source("720p English", "https://cdn.example/720")
+        val dead = source("1080p Hindi").copy(infoHash = "slow")
+        val result = PlaybackSourceSession().selectWithinBudget(
+            MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(dead, low))),
+            "hi", 200L, probeDirect = { low }, prepareTorrent = { awaitCancellation() },
+            includeFallback = true
+        )
+        assertEquals(low, result)
+    }
+
+    @Test fun `an unprobed route cannot preempt a ready direct provider`() = runTest {
+        val route = source("1080p Hindi").copy(ytId = "video-id")
+        val direct = source("1080p Hindi", "https://cdn.example/1080")
+        val state = MutableStateFlow(PlaybackSourceSession.Snapshot(listOf(route, direct), true))
+        val result = PlaybackSourceSession().selectWithinBudget(state, "hi", 2_000L,
+            probeDirect = { delay(50); direct }, prepareTorrent = { null }, includeFallback = true)
+        assertEquals(direct, result)
+    }
+
     @Test fun `deadline never promotes an unverified torrent`() = runTest {
         val dead = source("1080p Hindi seeds: 0").copy(infoHash = "dead")
         val healthy = source("1080p Hindi seeds: 100").copy(infoHash = "healthy")

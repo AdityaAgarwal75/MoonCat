@@ -2,6 +2,9 @@ package com.nuvio.tv.data.repository
 
 import android.content.Context
 import android.util.Log
+import android.os.SystemClock
+import android.util.LruCache
+import com.nuvio.tv.data.remote.dto.CatalogResponseDto
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
 import com.nuvio.tv.core.poster.withCustomPosterUrls
@@ -34,7 +37,12 @@ class CatalogRepositoryImpl @Inject constructor(
 ) : CatalogRepository {
     companion object {
         private const val TAG = "CatalogRepository"
+        private const val FIRST_PAGE_TTL_MS = 90_000L
     }
+
+    private data class CachedPage(val fetchedAtMs: Long, val page: CatalogResponseDto)
+    // Cache provider data, not profile-specific poster transformations.
+    private val firstPages = LruCache<String, CachedPage>(24)
 
     override fun getCatalog(
         addonBaseUrl: String,
@@ -67,14 +75,24 @@ class CatalogRepositoryImpl @Inject constructor(
         val url = buildCatalogUrl(addonBaseUrl, type, catalogId, skip, extraArgs)
         Log.d(
             TAG,
-            "Fetching catalog addonId=$addonId addonName=$addonName type=$type catalogId=$catalogId skip=$skip skipStep=$skipStep supportsSkip=$supportsSkip url=$url"
+            "Fetching catalog addonId=$addonId addonName=$addonName type=$type catalogId=$catalogId skip=$skip skipStep=$skipStep supportsSkip=$supportsSkip"
         )
 
-        when (val result = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-            safeApiCall(context) { api.getCatalog(url) }
-        } ?: NetworkResult.Error("Catalogue provider timed out. Retry to refresh this shelf.")) {
+        val cacheable = skip == 0 && extraArgs.isEmpty()
+        val cached = if (cacheable) firstPages.get(url)?.takeIf {
+            SystemClock.elapsedRealtime() - it.fetchedAtMs < FIRST_PAGE_TTL_MS
+        } else null
+        val request = cached?.let { NetworkResult.Success(it.page) }
+            ?: (kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                safeApiCall(context) { api.getCatalog(url) }
+            } ?: NetworkResult.Error("Catalogue provider timed out. Retry to refresh this shelf."))
+
+        when (val result = request) {
             is NetworkResult.Success -> {
                 val rawItemCount = result.data.metas.size
+                if (cacheable && cached == null && rawItemCount > 0) {
+                    firstPages.put(url, CachedPage(SystemClock.elapsedRealtime(), result.data))
+                }
                 val posterPattern = layoutPreferenceDataStore.customPosterUrlPattern
                     .let { flow -> flow.first() }
                 val enabledScreens = layoutPreferenceDataStore.customPosterEnabledScreens.first()
@@ -112,7 +130,7 @@ class CatalogRepositoryImpl @Inject constructor(
             is NetworkResult.Error -> {
                 Log.w(
                     TAG,
-                    "Catalog fetch failed addonId=$addonId type=$type catalogId=$catalogId code=${result.code} message=${result.message} url=$url"
+                    "Catalog fetch failed addonId=$addonId type=$type catalogId=$catalogId code=${result.code} message=${result.message}"
                 )
                 emit(result)
             }

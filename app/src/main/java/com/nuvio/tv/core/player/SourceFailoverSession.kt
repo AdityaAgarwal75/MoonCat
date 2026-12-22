@@ -38,7 +38,7 @@ class SourceFailoverSession(private val maxAttempts: Int = 4) {
 
     fun candidates(streams: List<Stream>, language: String): List<Stream> {
         val failures = synchronized(this) { failed.toSet() }
-        return MoonCatSourcePolicy.instantOrder(streams, language)
+        return MoonCatSourcePolicy.rank(streams.filter(MoonCatSourcePolicy::eligibleForPlaybackFallback), language)
             .filter { stream ->
                 (stream.getStreamUrl() != null || stream.getEffectiveInfoHash() != null ||
                     stream.serverTarget != null || stream.isYouTube() || stream.isDirectDebrid()) &&

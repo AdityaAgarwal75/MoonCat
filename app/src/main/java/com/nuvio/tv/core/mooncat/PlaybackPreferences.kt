@@ -25,6 +25,6 @@ object PlaybackPreferences {
         MoonCatSourcePolicy.languageTier(stream, audioLanguages(originalLanguage, anime))
 
     /** Language hints rank available sources; they must never discard the only playable file. */
-    fun order(streams: List<Stream>, originalLanguage: String?, anime: Boolean): List<Stream> =
-        MoonCatSourcePolicy.rankForPlayback(streams, audioLanguages(originalLanguage, anime))
+    fun order(streams: List<Stream>, originalLanguage: String?, anime: Boolean, includeFallback: Boolean = false): List<Stream> =
+        MoonCatSourcePolicy.rankForPlayback(streams, audioLanguages(originalLanguage, anime), includeFallback)
 }

@@ -1760,6 +1760,12 @@
     <string name="stream_no_streams">No streams found</string>
     <string name="stream_no_streams_hint">Try installing more addons to find streams</string>
     <string name="stream_finding_source">Looking for Full HD sources…</string>
+    <string name="player_find_in_captions">Find in captions</string>
+    <string name="player_caption_search_empty">Select an external subtitle track with timed captions first.</string>
+    <string name="player_caption_search_no_matches">No matching caption lines.</string>
+    <string name="player_caption_search_find">Find</string>
+    <string name="player_caption_search_jump">Jump to a caption</string>
+    <string name="stream_choose_source_instead">Choose a source instead</string>
     <string name="stream_checking_readiness">Checking 1080p playback…</string>
     <string name="debrid_resolving_stream">Resolving debrid stream</string>
     <string name="debrid_stale_stream">This Debrid result expired. Refreshing streams.</string>

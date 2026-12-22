@@ -20,7 +20,6 @@ import com.nuvio.tv.core.torrent.TorrentSettings
 import com.nuvio.tv.core.torrent.TorrentService
 import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.core.player.playbackRequestKey
-import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
@@ -35,6 +34,7 @@ import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.data.local.StreamAutoPlayMode
+import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.data.local.StreamBadgeSettingsDataStore
 import com.nuvio.tv.data.local.StreamLinkCacheDataStore
 import com.nuvio.tv.data.local.BingeGroupCacheDataStore
@@ -65,6 +65,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
@@ -121,6 +123,14 @@ class StreamScreenViewModel @Inject constructor(
     private val failedAutoPlayIdentities = linkedSetOf<String>()
     private fun autoPlayIdentity(stream: Stream): String = stream.playbackRequestKey()
 
+    fun showSourcesNow() {
+        autoPlayHandledForSession = true
+        directAutoPlayFlowEnabledForSession = false
+        updateUiStateIfChanged { it.copy(autoPlayStream = null, autoPlayPlaybackInfo = null,
+            isDirectAutoPlayFlow = false, showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
+        dismissExternalAutoNextOverlay(forceRelease = true)
+    }
+
     fun retryAfterAutoPlayResolutionFailure(stream: Stream) {
         failedAutoPlayIdentities.add(autoPlayIdentity(stream))
         val exhausted = failedAutoPlayIdentities.size >= 4 || manualSelection
@@ -133,7 +143,6 @@ class StreamScreenViewModel @Inject constructor(
         if (!exhausted || (!streamLoadCompleted && streamLoadJob == null)) loadStreams()
     }
 
-    private var directAutoPlayModeInitializedForSession = false
     private var directAutoPlayFlowEnabledForSession = false
     private var isTorrentStreamStarted = false
     private var streamLoadJob: Job? = null
@@ -300,7 +309,6 @@ class StreamScreenViewModel @Inject constructor(
         if (manualSelection) {
             // Returning from a playback error: keep the user on stream selection.
             autoPlayHandledForSession = true
-            directAutoPlayModeInitializedForSession = true
             directAutoPlayFlowEnabledForSession = false
             _uiState.update {
                 it.copy(
@@ -388,18 +396,10 @@ class StreamScreenViewModel @Inject constructor(
         updateUiStateIfChanged { it.copy(isLoading = false) }
     }
 
-    private fun shouldUseDirectAutoPlayFlow(
-        playerPreference: PlayerPreference,
-        streamAutoPlayMode: StreamAutoPlayMode
-    ): Boolean {
-        return streamAutoPlayMode != StreamAutoPlayMode.MANUAL
-    }
-
     private fun loadStreams(forceRefresh: Boolean = false) {
         if (forceRefresh) {
             failedAutoPlayIdentities.clear()
             autoPlayHandledForSession = manualSelection
-            directAutoPlayModeInitializedForSession = false
             directAutoPlayFlowEnabledForSession = false
         }
         streamRepository.setLocalPluginSearchPaused(false)
@@ -417,37 +417,10 @@ class StreamScreenViewModel @Inject constructor(
             streamLoadCompleted = false
             val playerSettings = playerSettingsDataStore.playerSettings.first()
             val sourceSearchBudgetMs = PlaybackSourceSession.searchBudgetMs(playerSettings.streamAutoPlayTimeoutSeconds)
-            if (manualSelection) {
-                directAutoPlayModeInitializedForSession = true
-                directAutoPlayFlowEnabledForSession = false
-                autoPlayHandledForSession = true
-            } else if (!directAutoPlayModeInitializedForSession) {
-                directAutoPlayFlowEnabledForSession = shouldUseDirectAutoPlayFlow(
-                    playerPreference = playerSettings.playerPreference,
-                    streamAutoPlayMode = playerSettings.streamAutoPlayMode
-                )
-                // In MANUAL mode, still enable direct auto-play if a persisted
-                // binge group exists - same behavior as playNextEpisode in the player.
-                if (!directAutoPlayFlowEnabledForSession &&
-                    playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
-                    playerSettings.streamAutoPlayReuseBingeGroup
-                ) {
-                    val hasBingeGroup = contentId?.let { bingeGroupCacheDataStore.get(it) } != null
-                    if (hasBingeGroup) {
-                        directAutoPlayFlowEnabledForSession = true
-                    }
-                }
-                directAutoPlayModeInitializedForSession = true
-            }
-
-            if (
-                playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
-                !StreamAutoPlayPolicy.isRegexSelectionConfigured(playerSettings.streamAutoPlayRegex)
-            ) {
-                directAutoPlayFlowEnabledForSession = false
-                autoPlayHandledForSession = true
-            }
-
+            // Play is intentionally one-click, even where an older build saved manual mode.
+            // The separate Sources route is always manual.
+            if (manualSelection) autoPlayHandledForSession = true
+            directAutoPlayFlowEnabledForSession = !autoPlayHandledForSession
             val directFlowActive = directAutoPlayFlowEnabledForSession
             var resolvedAutoPlayTarget = false
 
@@ -509,7 +482,7 @@ class StreamScreenViewModel @Inject constructor(
                 val availableAddons = groups.map { it.addonName }
                 updateUiStateIfChanged { state ->
                     state.withStreamGroups(groups).copy(
-                        isLoading = false,
+                        isLoading = groups.isEmpty() && !complete,
                         availableAddons = availableAddons,
                         sourceChips = mergeSourceChipStatuses(state.sourceChips, availableAddons),
                         error = null,
@@ -517,27 +490,26 @@ class StreamScreenViewModel @Inject constructor(
                     )
                 }
 
-                if (!autoPlayHandledForSession && !resolvedAutoPlayTarget &&
-                    (playerSettings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL || persistedBingeGroup != null)
-                ) {
+                if (directFlowActive && !autoPlayHandledForSession && !resolvedAutoPlayTarget) {
                     val streams = _uiState.value.allStreams
                     val failures = failedAutoPlayIdentities.toSet()
                     val anime = PlaybackPreferences.isAnime(_uiState.value.genres, contentLanguage, videoId)
                     val candidates = withContext(Dispatchers.Default) {
                         StreamAutoPlaySelector.selectAutoPlayCandidates(
                             streams = if (failures.isEmpty()) streams else streams.filter { it.playbackRequestKey() !in failures },
-                            mode = playerSettings.streamAutoPlayMode,
-                            regexPattern = playerSettings.streamAutoPlayRegex,
-                            source = playerSettings.streamAutoPlaySource,
+                            mode = StreamAutoPlayMode.FIRST_STREAM,
+                            regexPattern = "",
+                            source = StreamAutoPlaySource.ALL_SOURCES,
                             installedAddonNames = installedAddonNames,
-                            selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
-                            selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                            selectedAddons = emptySet(),
+                            selectedPlugins = emptySet(),
                             preferredBingeGroup = persistedBingeGroup,
                             preferBingeGroupInSelection = persistedBingeGroup != null,
                             preferredAudioLanguage = playerSettings.preferredAudioLanguage,
                             originalLanguage = contentLanguage,
                             anime = anime,
-                            usePlaybackPreferences = true
+                            usePlaybackPreferences = true,
+                            includeQualityFallback = true
                         )
                     }
                     selectionSnapshots.value = PlaybackSourceSession.Snapshot(candidates, complete)
@@ -549,9 +521,7 @@ class StreamScreenViewModel @Inject constructor(
                             android.util.Log.i("MoonCatTiming", "source_lookup_ms=${readinessStarted - searchStartedAt}")
                             val language = playerSettings.preferredAudioLanguage
                             val session = PlaybackSourceSession(torrentReadyTimeoutMs = 3_800L)
-                            val useReadiness = playerSettings.streamAutoPlayMode == StreamAutoPlayMode.FIRST_STREAM &&
-                                !isNativeServerRequest &&
-                                playerSettings.playerPreference != PlayerPreference.EXTERNAL
+                            val useReadiness = !isNativeServerRequest && playerSettings.playerPreference != PlayerPreference.EXTERNAL
                             val winner = if (useReadiness) {
                                 if (playerSettings.showPlayerLoadingStatus) {
                                     updateUiStateIfChanged {
@@ -564,15 +534,21 @@ class StreamScreenViewModel @Inject constructor(
                                         snapshots = selectionSnapshots,
                                         language = language,
                                         timeoutMs = remaining,
-                                        probeDirect = { MoonCatSourceRace.choose(it, language) },
+                                        probeDirect = { MoonCatSourceRace.choose(it, language, includeFallback = true) },
                                         prepareTorrent = { shortlist ->
                                             if (torrentSettings.settings.first().p2pEnabled) {
-                                                torrentService.chooseReadySource(shortlist, PlaybackPreferences.MAX_BYTES, language)
+                                                torrentService.chooseReadySource(shortlist, PlaybackPreferences.MAX_BYTES, language, includeFallback = true)
                                             } else null
-                                        }
+                                        },
+                                        includeFallback = true
                                 )
                             } else {
-                                session.selectMetadata(selectionSnapshots, language, preserveOrder = true)
+                                val remaining = sourceSearchBudgetMs - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)
+                                withTimeoutOrNull(remaining.coerceAtLeast(1L)) {
+                                    val next = selectionSnapshots.first { it.complete || it.candidates.isNotEmpty() }
+                                    if (!next.complete) withTimeoutOrNull(300L) { selectionSnapshots.first { it.complete } }
+                                    selectionSnapshots.value.candidates.firstOrNull()
+                                }
                             }
                             ensureActive()
                             android.util.Log.i("MoonCatTiming", "source_selection_ms=${android.os.SystemClock.elapsedRealtime() - readinessStarted} ready=${winner != null}")
@@ -584,44 +560,6 @@ class StreamScreenViewModel @Inject constructor(
                     }
                 }
                 scheduleStreamBadgePresentation()
-            }
-
-            if (shouldAttemptEmbeddedMetaStreamLookup()) {
-                val embeddedAddonStreams = withTimeoutOrNull((sourceSearchBudgetMs - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(1L)) {
-                    getEmbeddedStreamsFromMeta()
-                }
-                if (embeddedAddonStreams != null && embeddedAddonStreams.streams.any { stream ->
-                    MoonCatSourcePolicy.visibleSource(stream) &&
-                        (StreamAutoPlaySelector.hasPlayableRoute(stream) || stream.isExternal() ||
-                            stream.youTubeIdToResolve() != null) &&
-                        (autoPlayHandledForSession || failedAutoPlayIdentities.isEmpty() ||
-                            autoPlayIdentity(stream) !in failedAutoPlayIdentities)
-                }) {
-                    Log.d(
-                        TAG,
-                        "Using embedded video streams for videoId=$videoId count=${embeddedAddonStreams.streams.size}"
-                    )
-                    applySuccess(listOf(embeddedAddonStreams), complete = true)
-                    withTimeoutOrNull((sourceSearchBudgetMs - (android.os.SystemClock.elapsedRealtime() - searchStartedAt)).coerceAtLeast(1L)) {
-                        sourceSelectionJob?.join()
-                    }
-                    if (!resolvedAutoPlayTarget) {
-                        autoPlayHandledForSession = true
-                        sourceSelectionJob?.cancel()
-                    }
-                    updateSourceChipsForEmbedded(embeddedAddonStreams.addonName)
-                    if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
-                        directAutoPlayFlowEnabledForSession = false
-                        updateUiStateIfChanged {
-                            it.copy(
-                                isDirectAutoPlayFlow = false,
-                                showDirectAutoPlayOverlay = false,
-                                directAutoPlayMessage = null
-                            )
-                        }
-                    }
-                    return@launch
-                }
             }
 
             val alreadySucceededNames = if (forceRefresh) {
@@ -686,6 +624,23 @@ class StreamScreenViewModel @Inject constructor(
                 }
             }
 
+            // Embedded titles used to monopolize discovery. Merge their results with
+            // provider batches, and don't let a failed provider end the other search.
+            val mergeLock = Mutex()
+            var embedded: AddonStreams? = null
+            var providers = emptyList<AddonStreams>()
+            var providerError: String? = null
+            fun mergedGroups() = listOfNotNull(embedded) + providers.filter { it.addonName != embedded?.addonName }
+            val embeddedJob = launch {
+                if (!shouldAttemptEmbeddedMetaStreamLookup()) return@launch
+                val result = withTimeoutOrNull(2_500L) { getEmbeddedStreamsFromMeta() } ?: return@launch
+                if (result.streams.none(MoonCatSourcePolicy::visibleSource)) return@launch
+                mergeLock.withLock {
+                    embedded = result
+                    applySuccess(mergedGroups())
+                }
+            }
+
             val streamLoadInner = launch {
                 streamRepository.getStreamsFromAllAddons(
                     type = contentType,
@@ -696,23 +651,13 @@ class StreamScreenViewModel @Inject constructor(
                 ).collect { result ->
                     when (result) {
                         is NetworkResult.Success -> {
-                            applySuccess(result.data)
-                            launchDirectDebridPreparationIfNeeded(result.data)
-                        }
-                        is NetworkResult.Error -> {
-                            if (directAutoPlayFlowEnabledForSession) {
-                                directAutoPlayFlowEnabledForSession = false
-                            }
-                            updateUiStateIfChanged {
-                                it.copy(
-                                    isLoading = false,
-                                    error = if (it.allStreams.isEmpty()) result.message else null,
-                                    isDirectAutoPlayFlow = false,
-                                    showDirectAutoPlayOverlay = false,
-                                    directAutoPlayMessage = null
-                                )
+                            mergeLock.withLock {
+                                providers = result.data
+                                applySuccess(mergedGroups())
+                                launchDirectDebridPreparationIfNeeded(mergedGroups())
                             }
                         }
+                        is NetworkResult.Error -> { providerError = result.message }
                         NetworkResult.Loading -> {
                             updateUiStateIfChanged {
                                 it.copy(
@@ -727,8 +672,14 @@ class StreamScreenViewModel @Inject constructor(
                         }
                     }
                 }
-                selectionSnapshots.value = selectionSnapshots.value.copy(complete = true)
+                embeddedJob.join()
+                mergeLock.withLock {
+                    applySuccess(mergedGroups(), complete = true)
+                }
                 sourceSelectionJob?.join()
+                if (_uiState.value.allStreams.isEmpty() && providerError != null) {
+                    updateUiStateIfChanged { it.copy(error = providerError) }
+                }
                 markRemainingSourceChipsAsError()
                 if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                     directAutoPlayFlowEnabledForSession = false
@@ -874,19 +825,6 @@ class StreamScreenViewModel @Inject constructor(
                     }
                 }
             )
-        }
-    }
-
-    private fun updateSourceChipsForEmbedded(name: String) {
-        updateUiStateIfChanged { state ->
-            val chips = if (state.sourceChips.any { it.name == name }) {
-                state.sourceChips.map { chip ->
-                    if (chip.name == name) chip.copy(status = SourceChipStatus.SUCCESS) else chip
-                }
-            } else {
-                listOf(SourceChipItem(name = name, status = SourceChipStatus.SUCCESS))
-            }
-            state.copy(sourceChips = chips)
         }
     }
 

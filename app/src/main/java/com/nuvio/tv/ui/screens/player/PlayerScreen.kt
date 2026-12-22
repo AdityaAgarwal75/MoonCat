@@ -53,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -1477,6 +1478,10 @@ fun PlayerScreen(
                 onReportPlaybackIssue = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
                 onIntermission = openIntermission,
                 onCatchLine = viewModel::catchThatLine,
+                onSearchCaptions = {
+                    if (uiState.showMoreDialog) viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay)
+                    showPlayerCaptionSearch(context, viewModel)
+                },
                 onToggleMoreActions = {
                     if (uiState.showMoreDialog) {
                         viewModel.onEvent(PlayerEvent.OnDismissMoreDialog)
@@ -2420,6 +2425,7 @@ private fun PlayerControlsOverlay(
     onReportPlaybackIssue: () -> Unit,
     onIntermission: () -> Unit,
     onCatchLine: () -> Unit,
+    onSearchCaptions: () -> Unit,
     onToggleMoreActions: () -> Unit,
     onOpenInExternalPlayer: (() -> Unit)?,
     onShowStreamInfo: () -> Unit,
@@ -2720,6 +2726,10 @@ private fun PlayerControlsOverlay(
                                 ControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Catch that line",
                                     onClick = onCatchLine, upFocusRequester = progressUpTarget, onDownKey = onHideControls,
                                     onFocused = onResetHideTimer)
+                                ControlButton(icon = Icons.Default.Search,
+                                    contentDescription = stringResource(R.string.player_find_in_captions),
+                                    onClick = onSearchCaptions, upFocusRequester = progressUpTarget,
+                                    onDownKey = onHideControls, onFocused = onResetHideTimer)
                                 ControlButton(icon = Icons.Default.Pause, contentDescription = "MoonCat intermission",
                                     onClick = onIntermission, upFocusRequester = progressUpTarget, onDownKey = onHideControls,
                                     onFocused = onResetHideTimer)

@@ -71,8 +71,15 @@ object MoonCatSourcePolicy {
     fun fullHdTrack(width: Int, height: Int): Boolean =
         (width == 1920 && height in 720..1080) || (height == 1080 && width in 1280..1920)
 
-    fun eligibleForAutoPlay(stream: Stream): Boolean = qualityTier(stream) == 0 &&
-        !cameraRelease.containsMatchIn(text(stream)) && withinUserSizeLimit(stream) && availabilityTier(stream) != 2
+    fun eligibleForAutoPlay(stream: Stream): Boolean =
+        qualityTier(stream) == 0 && eligibleForPlaybackFallback(stream)
+
+    /** An unlabeled or lower-resolution file may still be a playable fallback, not a quality promise. */
+    fun eligibleForPlaybackFallback(stream: Stream): Boolean {
+        val label = text(stream)
+        return !stream.isExternal() && !is4k(stream, label) && !cameraRelease.containsMatchIn(label) &&
+            withinUserSizeLimit(stream) && availabilityTier(stream) != 2
+    }
 
     fun reusableRelease(name: String, filename: String?, size: Long?, preferredLanguage: String, maxFileBytes: Long): Boolean {
         val cached = Stream(name = name, title = filename, description = null, url = null, ytId = null,
@@ -217,8 +224,11 @@ object MoonCatSourcePolicy {
     fun rank(streams: List<Stream>, preferredLanguage: String? = null, allow4k: Boolean = false): List<Stream> =
         ordered(streams, preferredLanguage?.let(::preferredLanguageOrder), demoteEmptySwarms = false)
 
-    internal fun rankForPlayback(streams: List<Stream>, languages: List<String>): List<Stream> =
-        ordered(streams.filter { !it.isExternal() && eligibleForAutoPlay(it) }, languages, demoteEmptySwarms = true)
+    internal fun rankForPlayback(
+        streams: List<Stream>, languages: List<String>, includeFallback: Boolean = false
+    ): List<Stream> = ordered(streams.filter {
+        if (includeFallback) eligibleForPlaybackFallback(it) else eligibleForAutoPlay(it)
+    }, languages, demoteEmptySwarms = true)
 
     private fun ordered(
         streams: List<Stream>,

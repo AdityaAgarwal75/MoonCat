@@ -873,12 +873,9 @@ class HomeViewModel @Inject constructor(
         catalogUpdateJob?.cancel()
         catalogUpdateJob = viewModelScope.launch {
             val debounceMs = when {
-                // First render: use a moderate debounce so near-simultaneous
-                // catalog arrivals are batched into a single heavy update pass.
-                !hasRenderedFirstCatalog && hasAnyCatalogRows() -> {
-                    hasRenderedFirstCatalog = true
-                    0L
-                }
+                // Mark the first usable render only after it runs; a newer catalog
+                // result can cancel this job before anything reaches the screen.
+                !hasRenderedFirstCatalog && hasAnyCatalogRows() -> 0L
                 // During bulk loading, batch aggressively — placeholders are
                 // already visible so the user won't notice the delay.
                 pendingCatalogLoads > 8 -> 300L
@@ -888,6 +885,10 @@ class HomeViewModel @Inject constructor(
             }
             delay(debounceMs)
             updateCatalogRows()
+            if (!hasRenderedFirstCatalog && _uiState.value.catalogRows.any { it.items.isNotEmpty() }) {
+                hasRenderedFirstCatalog = true
+                Log.i("MoonCatTiming", "catalog_first_row_ms=${android.os.SystemClock.elapsedRealtime() - lastHomeCatalogRefreshAtMs}")
+            }
         }
     }
 

@@ -34,15 +34,19 @@ object MoonCatSourceRace {
     // Addon headers may contain vendor-specific credentials; never redirect those requests.
     private val credentialClient = client.newBuilder().followRedirects(false).build()
 
-    suspend fun choose(candidates: List<Stream>, preferredLanguage: String = "hi", allow4k: Boolean = false): Stream? = coroutineScope {
-        val ranked = MoonCatSourcePolicy.playbackCandidates(candidates, preferredLanguage, allow4k)
+    suspend fun choose(
+        candidates: List<Stream>, preferredLanguage: String = "hi",
+        allow4k: Boolean = false, includeFallback: Boolean = false
+    ): Stream? = coroutineScope {
+        val ranked = (if (includeFallback) MoonCatSourcePolicy.rank(candidates.filter(MoonCatSourcePolicy::eligibleForPlaybackFallback), preferredLanguage, allow4k)
+            else MoonCatSourcePolicy.playbackCandidates(candidates, preferredLanguage, allow4k))
             .distinctBy { it.playbackRequestKey() }.take(MAX_CANDIDATES)
         val results = Channel<Pair<Stream, Sample>?>(Channel.UNLIMITED)
         val jobs = ranked.mapNotNull { stream ->
             val url = stream.getStreamUrl()?.takeIf {
                 it.startsWith("https://", true) || it.startsWith("http://", true)
             } ?: return@mapNotNull null
-            launch { results.send(probe(stream, url)?.let { sample -> stream to sample }) }
+            launch { results.send(probe(stream, url, includeFallback)?.let { sample -> stream to sample }) }
         }
         val samples = mutableListOf<Pair<Stream, Sample>>()
         try {
@@ -52,7 +56,7 @@ object MoonCatSourceRace {
                 if (ready != null) {
                     samples.add(ready)
                     val (stream, sample) = ready
-                    if (MoonCatSourcePolicy.languageTier(stream, preferredLanguage) == 0 &&
+                    if (!includeFallback && MoonCatSourcePolicy.languageTier(stream, preferredLanguage) == 0 &&
                         MoonCatSourcePolicy.qualityTier(stream) == 0 && sample.bytesPerSecond >= 1_000_000.0 &&
                         MoonCatSourcePolicy.suitable(stream, allow4k = allow4k)) return@coroutineScope stream
                 }
@@ -64,7 +68,21 @@ object MoonCatSourceRace {
                     received++
                 }
             }
-            selectMeasured(samples.map { (stream, sample) -> stream to sample.bytesPerSecond }, preferredLanguage, allow4k)
+            if (includeFallback) {
+                // A real master playlist can contradict the release label. Keep its verified
+                // resolution hint attached to ranking, without changing the playback URL.
+                samples.filter { (stream, s) -> MoonCatSourcePolicy.suitable(stream, allow4k = allow4k) && s.bytesPerSecond > 0 }
+                    .minWithOrNull(compareBy<Pair<Stream, Sample>> { (stream, s) ->
+                        s.qualityTier ?: MoonCatSourcePolicy.qualityTier(stream)
+                    }.thenBy { (stream, s) ->
+                        s.bytesPerSecond < if ((s.qualityTier ?: MoonCatSourcePolicy.qualityTier(stream)) == 0) 1_000_000 else 500_000
+                    }.thenByDescending { it.second.bytesPerSecond }
+                        .thenBy { MoonCatSourcePolicy.languageTier(it.first, preferredLanguage) })?.let { (stream, sample) ->
+                            // SourceSession compares direct and native results. Carry manifest
+                            // evidence separately from the release description it just probed.
+                            sample.qualityTier?.let { stream.copy(playbackProbeQualityTier = it) } ?: stream
+                        }
+            } else selectMeasured(samples.map { (stream, sample) -> stream to sample.bytesPerSecond }, preferredLanguage, allow4k)
         } finally {
             jobs.forEach { it.cancel() }
         }
@@ -96,22 +114,32 @@ object MoonCatSourceRace {
         return expected.takeIf { end in 0 until maxBytes.toLong() && total > end && (contentLength < 0 || contentLength == expected) }
     }
 
-    private data class Sample(val bytes: Int, val elapsedNanos: Long, val playlist: String? = null) {
+    private data class Sample(
+        val bytes: Int, val elapsedNanos: Long, val playlist: String? = null, val qualityTier: Int? = null
+    ) {
         val bytesPerSecond: Double get() = bytes * 1_000_000_000.0 / elapsedNanos.coerceAtLeast(1)
     }
 
-    private suspend fun probe(stream: Stream, url: String): Sample? = withTimeoutOrNull(3000L) {
+    private suspend fun probe(stream: Stream, url: String, includeFallback: Boolean): Sample? = withTimeoutOrNull(3000L) {
         var currentUrl = url
+        var manifestQuality: Int? = null
         repeat(3) {
             val sample = probeResource(stream, currentUrl) ?: return@withTimeoutOrNull null
-            val playlist = sample.playlist ?: return@withTimeoutOrNull sample
-            currentUrl = playlistTarget(playlist, currentUrl) ?: return@withTimeoutOrNull null
+            val playlist = sample.playlist ?: return@withTimeoutOrNull sample.copy(qualityTier = manifestQuality)
+            val target = selectPlaylistTarget(playlist, currentUrl, includeFallback) ?: return@withTimeoutOrNull null
+            manifestQuality = target.qualityTier ?: manifestQuality
+            currentUrl = target.url
         }
         null
     }
 
     /** Sample an actual HLS media segment, rather than treating a tiny playlist as bandwidth. */
-    internal fun playlistTarget(playlist: String, baseUrl: String): String? {
+    internal fun playlistTarget(playlist: String, baseUrl: String): String? =
+        selectPlaylistTarget(playlist, baseUrl, false)?.url
+
+    private data class PlaylistTarget(val url: String, val qualityTier: Int? = null)
+
+    private fun selectPlaylistTarget(playlist: String, baseUrl: String, includeFallback: Boolean): PlaylistTarget? {
         val base = baseUrl.toHttpUrlOrNull() ?: return null
         val lines = playlist.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
         if (lines.firstOrNull() != "#EXTM3U") return null
@@ -121,15 +149,22 @@ object MoonCatSourceRace {
                 val resolution = Regex("RESOLUTION=(\\d+)x(\\d+)", RegexOption.IGNORE_CASE).find(lines[index])
                 val width = resolution?.groupValues?.get(1)?.toIntOrNull() ?: 0
                 val height = resolution?.groupValues?.get(2)?.toIntOrNull() ?: 0
-                if (resolution != null && !MoonCatSourcePolicy.fullHdTrack(width, height)) return@mapNotNull null
+                val fullHd = MoonCatSourcePolicy.fullHdTrack(width, height)
+                if (resolution != null && !fullHd && (!includeFallback || width !in 1..1920 || height !in 1..1080)) {
+                    return@mapNotNull null
+                }
                 val uri = lines.getOrNull(index + 1)?.takeUnless { it.startsWith("#") } ?: return@mapNotNull null
-                base.resolve(uri)?.takeIf { it.isHttps || !base.isHttps }?.toString()?.let { height to it }
-            }.maxByOrNull { it.first }?.second
+                base.resolve(uri)?.takeIf { it.isHttps || !base.isHttps }?.toString()?.let { variant ->
+                    val tier = if (fullHd) 0 else if (resolution == null) null else if (height >= 720) 1 else 2
+                    (tier ?: 3) to (height to PlaylistTarget(variant, tier))
+                }
+            }.minWithOrNull(compareBy<Pair<Int, Pair<Int, PlaylistTarget>>> { it.first }
+                .thenByDescending { it.second.first })?.second?.second
         }
         val index = lines.indexOfFirst { it.startsWith("#EXTINF:") }
         if (index < 0) return null
         val uri = lines.drop(index + 1).firstOrNull { !it.startsWith("#") } ?: return null
-        return base.resolve(uri)?.takeIf { it.isHttps || !base.isHttps }?.toString()
+        return base.resolve(uri)?.takeIf { it.isHttps || !base.isHttps }?.toString()?.let { PlaylistTarget(it) }
     }
 
     private suspend fun probeResource(stream: Stream, url: String): Sample? = suspendCancellableCoroutine { continuation ->

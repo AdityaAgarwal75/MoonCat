@@ -81,6 +81,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import androidx.tv.material3.Border
+import androidx.tv.material3.Button
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -422,6 +423,18 @@ fun StreamScreen(
                 progress = uiState.directAutoPlayProgress,
                 modifier = Modifier.fillMaxSize()
             )
+            if (uiState.isDirectAutoPlayFlow && !uiState.externalPlayerOverlayVisible) {
+                val sourcesFocus = remember { FocusRequester() }
+                LaunchedEffect(sourcesFocus) {
+                    withFrameNanos { }
+                    runCatching { sourcesFocus.requestFocus() }
+                }
+                Button(
+                    onClick = viewModel::showSourcesNow,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 36.dp).focusRequester(sourcesFocus)
+                ) { Text(stringResource(R.string.stream_choose_source_instead)) }
+            }
         } else {
             // Content overlay
             Row(

@@ -1,0 +1,146 @@
+name: MoonCat Fire TV and Mobile Alpha Validation
+on:
+  push:
+    branches: [codex/mooncat-alpha17]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mooncat-alpha17-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/codex/mooncat-alpha17'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    outputs:
+      trusted: ${{ steps.identity.outputs.trusted }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Validate application data
+        run: |
+          python3 scripts/validate_tv_assets.py
+          PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests
+      - name: Choose trusted signing or isolated APKs
+        id: identity
+        env:
+          TV_STORE: ${{ secrets.MOONCAT_V2_KEYSTORE_BASE64 }}
+          TV_PASSWORD: ${{ secrets.MOONCAT_V2_KEYSTORE_PASSWORD }}
+          TV_ALIAS: ${{ secrets.MOONCAT_V2_KEY_ALIAS }}
+          TV_CERT: ${{ secrets.MOONCAT_V2_CERT_SHA256 }}
+          MOBILE_STORE: ${{ secrets.MOONCAT_MOBILE_KEYSTORE_BASE64 }}
+          MOBILE_PASSWORD: ${{ secrets.MOONCAT_MOBILE_KEYSTORE_PASSWORD }}
+          MOBILE_ALIAS: ${{ secrets.MOONCAT_MOBILE_KEY_ALIAS }}
+          MOBILE_CERT: ${{ secrets.MOONCAT_MOBILE_CERT_SHA256 }}
+        run: |
+          umask 077
+          printf 'TRAKT_CLIENT_ID=mooncat-ci-fixture\nTRAKT_CLIENT_SECRET=mooncat-ci-fixture\n' > local.properties
+          python3 - <<'PY'
+          import base64, os, pathlib, re
+          keys = [f"{side}_{key}" for side in ("TV", "MOBILE") for key in ("STORE", "PASSWORD", "ALIAS", "CERT")]
+          trusted = all(os.getenv(key) for key in keys)
+          if trusted:
+              for side in ("TV", "MOBILE"):
+                  assert re.fullmatch(r"[a-f0-9]{64}", os.environ[f"{side}_CERT"])
+                  pathlib.Path(os.environ["RUNNER_TEMP"], f"mooncat-{side}.jks").write_bytes(
+                      base64.b64decode(os.environ[f"{side}_STORE"], validate=True))
+              def escape(s):
+                  return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("=", "\\=").replace(":", "\\:").replace(" ", "\\ ")
+              with open("local.properties", "a") as f:
+                  for key, value in {
+                      "NUVIO_RELEASE_STORE_FILE": str(pathlib.Path(os.environ["RUNNER_TEMP"], "mooncat-TV.jks")),
+                      "NUVIO_RELEASE_STORE_PASSWORD": os.environ["TV_PASSWORD"],
+                      "NUVIO_RELEASE_KEY_PASSWORD": os.environ["TV_PASSWORD"],
+                      "NUVIO_RELEASE_KEY_ALIAS": os.environ["TV_ALIAS"],
+                  }.items():
+                      f.write(f"{key}={escape(value)}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("trusted=" + str(trusted).lower() + "\n")
+          PY
+      - name: Test and build both targets
+        env:
+          TRUSTED: ${{ steps.identity.outputs.trusted }}
+        run: |
+          if [[ "$TRUSTED" == true ]]; then
+            export CI_USE_DEBUG_SIGNING=false
+            bash gradlew :app:testFullDebugUnitTest :mobile:testDebugUnitTest :app:assembleFullRelease :mobile:assembleRelease --no-daemon --max-workers=2
+          else
+            export CI_USE_DEBUG_SIGNING=true
+            bash gradlew :app:testFullDebugUnitTest :mobile:testDebugUnitTest :app:assembleFullRelease :mobile:assembleDebug -PmooncatPreview=true --no-daemon --max-workers=2
+          fi
+      - name: Verify signatures, identities, and catalogues
+        env:
+          TRUSTED: ${{ steps.identity.outputs.trusted }}
+          TV_CERT: ${{ secrets.MOONCAT_V2_CERT_SHA256 }}
+          MOBILE_CERT: ${{ secrets.MOONCAT_MOBILE_CERT_SHA256 }}
+          MOBILE_PASSWORD: ${{ secrets.MOONCAT_MOBILE_KEYSTORE_PASSWORD }}
+          MOBILE_ALIAS: ${{ secrets.MOONCAT_MOBILE_KEY_ALIAS }}
+        run: |
+          TOOL="$ANDROID_HOME/build-tools/36.0.0"
+          TV="$(find app/build/outputs/apk/full/release -maxdepth 1 -name '*.apk' -print -quit)"
+          mkdir -p dist
+          test -s "$TV"
+          python3 scripts/validate_packaged_catalogues.py "$TV"
+          "$TOOL/apksigner" verify --verbose "$TV"
+          if [[ "$TRUSTED" == true ]]; then
+            "$TOOL/aapt" dump badging "$TV" | grep -F "name='dev.mooncat.tv.v2' versionCode='30017' versionName='3.0.0-alpha.17'"
+            "$TOOL/apksigner" verify --print-certs "$TV" | grep -Fx "Signer #1 certificate SHA-256 digest: $TV_CERT"
+            cp "$TV" dist/MoonCat-v3.0.0-alpha.17-FireTV.apk
+            INPUT="$(find mobile/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+            MOBILE=dist/MoonCat-Mobile-v1.0.4-beta.apk
+            "$TOOL/zipalign" -P 16 -f 4 "$INPUT" "$RUNNER_TEMP/mooncat-mobile-aligned.apk"
+            "$TOOL/apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/mooncat-MOBILE.jks" \
+              --ks-pass env:MOBILE_PASSWORD --key-pass env:MOBILE_PASSWORD --ks-key-alias "$MOBILE_ALIAS" \
+              --out "$MOBILE" "$RUNNER_TEMP/mooncat-mobile-aligned.apk"
+            "$TOOL/aapt" dump badging "$MOBILE" | grep -F "name='dev.mooncat.mobile' versionCode='10005' versionName='1.0.4-beta'"
+            "$TOOL/apksigner" verify --print-certs "$MOBILE" | grep -Fx "Signer #1 certificate SHA-256 digest: $MOBILE_CERT"
+          else
+            "$TOOL/aapt" dump badging "$TV" | grep -F "name='dev.mooncat.tv.v2.preview' versionCode='30017'"
+            cp "$TV" dist/MoonCat-v3.0.0-alpha.17-Preview-FireTV.apk
+            MOBILE=dist/MoonCat-Mobile-v1.0.4-beta-Preview.apk
+            cp "$(find mobile/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" "$MOBILE"
+            "$TOOL/aapt" dump badging "$MOBILE" | grep -F "name='dev.mooncat.mobile.debug' versionCode='10005'"
+          fi
+          "$TOOL/apksigner" verify --verbose "$MOBILE"
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+      - name: Upload verified candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoonCat-Alpha17-APKs
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove signing files
+        if: always()
+        run: rm -f local.properties "$RUNNER_TEMP/mooncat-TV.jks" "$RUNNER_TEMP/mooncat-MOBILE.jks" "$RUNNER_TEMP/mooncat-mobile-aligned.apk"
+
+  publish:
+    needs: build
+    if: needs.build.outputs.trusted == 'true' && github.ref == 'refs/heads/codex/mooncat-alpha17'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MoonCat-Alpha17-APKs
+          path: dist
+      - name: Publish signed Alpha 17 without replacing Alpha 16
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create v3.0.0-alpha.17 dist/* --target "$GITHUB_SHA" \
+            --title "MoonCat 3.0.0-alpha.17 (Fire TV and mobile preview)" \
+            --notes-file docs/RELEASE-alpha17.md --prerelease --latest=false

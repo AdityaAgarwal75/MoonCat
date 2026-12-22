@@ -64,6 +64,11 @@ public class MainActivity extends Activity {
     void home(){
        stop();base("Discover",true);
        page.addView(text("Explore films and series by studio, or watch live news.",15,Color.LTGRAY,false));
+       action(page,"Watch a video","Open a local video or a direct HTTPS source, then search its captions",
+           ()->startActivity(new android.content.Intent(this, PersonalVideoActivity.class)));
+       action(page,"Playback provider","Set an authorized HTTPS streaming add-on for this phone", this::configureProvider);
+       action(page,"Link a TV","Set up secure local title handoff",
+           ()->startActivity(new android.content.Intent(this, PhoneLinkActivity.class)));
        action(page,"Studios & Franchises","Marvel, DC, Harry Potter, HBO, Paramount and more",()->studios());
        action(page,"Live News","Inside MoonCat — Hindi and English channels",()->news());
        page.addView(text("Featured collections",20,ACCENT,true));
@@ -88,8 +93,34 @@ public class MainActivity extends Activity {
        base(item.optString("title"),true);
        page.addView(text(item.optString("type").toUpperCase(Locale.ROOT),14,ACCENT,true));
        page.addView(text("IMDb ID: "+item.optString("imdb"),14,Color.LTGRAY,false));
-       page.addView(text("Browse this title in MoonCat. Movie and series playback source integration is not yet available in the mobile beta.",16,FG,false));
+       page.addView(text("Send this title to a linked TV, or open your own video source on this phone.",16,FG,false));
+       action(page,"Play on TV","MoonCat on the TV looks up the title's sources",
+          ()->startActivity(new android.content.Intent(this, PhoneLinkActivity.class)
+              .putExtra("imdb", item.optString("imdb"))
+              .putExtra("title", item.optString("title"))
+              .putExtra("kind", item.optString("type"))));
+       action(page,"Watch on this phone","Try the authorized provider configured on this phone",
+          ()->startActivity(new android.content.Intent(this, PhoneLinkActivity.class)
+              .putExtra("imdb", item.optString("imdb")).putExtra("title", item.optString("title"))
+              .putExtra("kind", item.optString("type")).putExtra("watchHere", true)));
        action(page,"Browse more collections",null,()->studios());
+    }
+    void configureProvider() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        input.setText(PhoneSourceProvider.configured(this));
+        input.setHint("https://provider.example/manifest.json");
+        new android.app.AlertDialog.Builder(this).setTitle("Phone playback provider")
+            .setMessage("Enter the HTTPS manifest for an add-on you are authorized to use. Leave blank to remove it. The phone uses direct playable files; it does not forward TV credentials.")
+            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Save", (dialog, which) -> {
+                try {
+                    PhoneSourceProvider.configure(this, input.getText().toString());
+                    Toast.makeText(this, "Provider settings saved.", Toast.LENGTH_SHORT).show();
+                } catch (IllegalArgumentException invalid) {
+                    Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }).show();
     }
     void news(){
        stop();base("Live News",true);

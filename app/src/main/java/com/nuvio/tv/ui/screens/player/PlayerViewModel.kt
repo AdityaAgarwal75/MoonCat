@@ -112,6 +112,21 @@ class PlayerViewModel @Inject constructor(
         trailerPlayerPool.yield()
     }
 
+    internal fun loadedCaptionCueSnapshot(): List<SubtitleSyncCue> {
+        val offsetUs = controller.subtitleDelayUs.get() - controller.audioDelayUs.get()
+        return controller.sidecarTimedCues.asSequence()
+            .filter { it.startTimeUs >= 0L }
+            .take(20_000)
+            .mapNotNull { entry ->
+                val text = entry.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+                    .joinToString(" ").take(2_000)
+                if (text.isEmpty()) null else {
+                    val targetMs = ((entry.startTimeUs + offsetUs) / 1_000L).coerceAtLeast(0)
+                    SubtitleSyncCue(targetMs, targetMs, text)
+                }
+            }.toList()
+    }
+
     internal val controller = PlayerRuntimeController(
         context = context,
         watchProgressRepository = watchProgressRepository,

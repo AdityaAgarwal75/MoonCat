@@ -302,8 +302,12 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             addon.baseUrl in setOf("https://catalog.mooncat.local/hi", "https://catalog.mooncat.local/en") &&
                 catalog.id in setOf("hindi-serials", "open-films")
         }
-        val eagerHomeCatalogs = bundledCatalogs + remoteCatalogs.take(eagerCatalogLoadCount)
-        val lazyHomeCatalogs = remoteCatalogs.drop(eagerCatalogLoadCount)
+        val displayPriority = snapshotCatalogState().first.withIndex().associate { (index, key) -> key to index }
+        val prioritizedRemoteCatalogs = remoteCatalogs.sortedBy { (addon, catalog) ->
+            displayPriority[catalogKey(addon.id, catalog.apiType, catalog.id)] ?: Int.MAX_VALUE
+        }
+        val eagerHomeCatalogs = bundledCatalogs + prioritizedRemoteCatalogs.take(eagerCatalogLoadCount)
+        val lazyHomeCatalogs = prioritizedRemoteCatalogs.drop(eagerCatalogLoadCount)
 
         // Build placeholder descriptors for lazy catalogs
         synchronized(catalogStateLock) {

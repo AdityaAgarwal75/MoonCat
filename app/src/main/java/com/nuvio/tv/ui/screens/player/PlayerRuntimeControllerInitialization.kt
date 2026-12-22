@@ -666,7 +666,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                 AdaptiveTrackSelection.DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS,
                 AdaptiveTrackSelection.DEFAULT_BANDWIDTH_FRACTION
             )
-            val requireFullHd = contentType in listOf("movie", "series") && !_uiState.value.isServerStream
             trackSelector = object : DefaultTrackSelector(context, adaptiveTrackSelectionFactory) {
                 override fun selectAllTracks(
                     mappedTrackInfo: MappedTrackInfo,
@@ -748,24 +747,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                             }
                         }
                     }
-                    // Keep lower adaptive variants out of both startup and rebuffer selection.
-                    if (requireFullHd) {
-                        for (renderer in 0 until mappedTrackInfo.rendererCount) {
-                            if (mappedTrackInfo.getRendererType(renderer) != C.TRACK_TYPE_VIDEO) continue
-                            val groups = mappedTrackInfo.getTrackGroups(renderer)
-                            for (g in 0 until groups.length) {
-                                val group = groups[g]
-                                for (i in 0 until group.length) {
-                                    val format = group.getFormat(i)
-                                    if (format.width > 0 && format.height in 1..1080 &&
-                                        !com.nuvio.tv.core.mooncat.MoonCatSourcePolicy.fullHdTrack(format.width, format.height)) {
-                                        rendererFormatSupports[renderer][g][i] =
-                                            RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    // Prefer Full HD in source selection, but let Media3 adapt down when
+                    // no supported Full HD track exists or network conditions change.
                     val selectionParams = if (forceVc1VideoSelection) {
                         params.buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
@@ -1423,23 +1406,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
-                        if (requireFullHd) {
-                            val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-                            val hasFullHd = video.any { group ->
-                                (0 until group.length).any { index ->
-                                    val format = group.getTrackFormat(index)
-                                    format.width <= 0 || format.height <= 0 ||
-                                        com.nuvio.tv.core.mooncat.MoonCatSourcePolicy.fullHdTrack(format.width, format.height) ||
-                                        format.height > 1080
-                                }
-                            }
-                            if (video.isNotEmpty() && !hasFullHd) {
-                                _exoPlayer?.pause()
-                                val message = "This source has no Full HD video."
-                                if (!tryAlternativeSource(message)) _uiState.update { it.copy(error = message) }
-                                return
-                            }
-                        }
                         updateAvailableTracks(tracks)
                     }
 

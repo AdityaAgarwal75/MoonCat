@@ -115,7 +115,8 @@ object StreamAutoPlaySelector {
         allow4k: Boolean = false,
         originalLanguage: String? = null,
         anime: Boolean = false,
-        usePlaybackPreferences: Boolean = false
+        usePlaybackPreferences: Boolean = false,
+        includeQualityFallback: Boolean = false
     ): List<Stream> {
         if (streams.isEmpty()) return emptyList()
 
@@ -131,7 +132,7 @@ object StreamAutoPlaySelector {
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { it.addonName !in installedAddonNames }
         }
         fun rank(values: List<Stream>) = if (usePlaybackPreferences)
-            PlaybackPreferences.order(values, originalLanguage, anime)
+            PlaybackPreferences.order(values, originalLanguage, anime, includeQualityFallback)
             else MoonCatSourcePolicy.rank(values, preferredAudioLanguage, allow4k)
         fun languageTier(stream: Stream) = if (usePlaybackPreferences)
             PlaybackPreferences.languageTier(stream, originalLanguage, anime)

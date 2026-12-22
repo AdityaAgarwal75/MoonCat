@@ -29,6 +29,7 @@ internal class PhoneHandoffReceiver(context: Context) {
     private var pairUntil = 0L
     private var handler: ((PhoneHandoff) -> Boolean)? = null
     private var server: PhoneHandoffServer? = null
+    private var tls: PhoneHandoffTls? = null
     private val _status = MutableStateFlow(PhoneHandoffStatus(enabled = key != null, paired = paired))
     val status = _status.asStateFlow()
     private val _pairingQr = MutableStateFlow<String?>(null)
@@ -57,7 +58,8 @@ internal class PhoneHandoffReceiver(context: Context) {
         pairUntil = SystemClock.elapsedRealtime() + PAIR_WINDOW_MS
         main.removeCallbacks(expirePairing)
         main.postDelayed(expirePairing, PAIR_WINDOW_MS)
-        _pairingQr.value = "mooncat://pair?host=$host&port=$PORT&key=$key"
+        val pin = tls?.pin ?: return false
+        _pairingQr.value = "mooncat://pair?host=$host&port=$PORT&key=$key&pin=$pin"
         return true
     }
 
@@ -83,13 +85,18 @@ internal class PhoneHandoffReceiver(context: Context) {
             if (address != null) {
                 val receiverKey = key ?: return
                 server = runCatching {
+                    val identity = tls ?: PhoneHandoffTls.load().also { tls = it }
                     PhoneHandoffServer(
                         host = address,
                         port = PORT,
                         key = receiverKey,
                         pair = { onMain(receiverKey) { markPaired() } },
                         play = { command -> onMain(receiverKey) { paired && handler?.invoke(command) == true } }
-                    ).apply { start(3_000, true) }
+                    ).apply {
+                        // No cleartext endpoint if secure setup fails.
+                        makeSecure(identity.socketFactory, arrayOf("TLSv1.2"))
+                        start(3_000, true)
+                    }
                 }.getOrNull()
             }
         }
